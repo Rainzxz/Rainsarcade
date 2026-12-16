@@ -1,0 +1,423 @@
+-- Rain's Arcade: achievements, points, the point shop and the Christmas looks.
+local _, ns = ...
+local SIEGE = "Interface\\AddOns\\RainsArcade\\Media\\Siege\\"
+local DIGGER = "Interface\\AddOns\\RainsArcade\\Media\\Digger\\"
+local SHARED = "Interface\\AddOns\\RainsArcade\\Media\\Shared\\"
+local STAR = SHARED .. "star.tga"
+ns.SHARED = SHARED
+
+local function db(name)
+  RainsArcadeDB[name] = RainsArcadeDB[name] or {}
+  return RainsArcadeDB[name]
+end
+
+-- ---------------------------------------------------------------- looks
+-- From 1 December to 6 January the original looks dress up for Christmas.
+function ns.IsChristmas()
+  if not RainsArcadeDB.christmas then return false end
+  local month, day = tonumber(date("%m")), tonumber(date("%d"))
+  return month == 12 or (month == 1 and day <= 6)
+end
+
+ns.LOOKS = {
+  siege = {
+    { id = "forest", name = "Forest", text = "The original", price = 0, art = SIEGE .. "map.tga", xmas = SIEGE .. "map_xmas.tga" },
+    { id = "beach", name = "Sunny beach", text = "Sand, palms and sea", price = 60, art = SIEGE .. "map_beach.tga" },
+    { id = "snow", name = "Deep winter", text = "Snow and frosted pines", price = 60, art = SIEGE .. "map_snow.tga" },
+    { id = "volcano", name = "Volcano", text = "Ash and lava", price = 100, art = SIEGE .. "map_volcano.tga" },
+  },
+  drill = {
+    { id = "green", name = "Copper green", text = "The original", price = 0, art = DIGGER .. "pod_r1.tga", file = "pod_" },
+    { id = "red", name = "Ember red", text = "Fresh paint", price = 25, art = DIGGER .. "red_r1.tga", file = "red_" },
+    { id = "purple", name = "Shadow purple", text = "Fresh paint", price = 25, art = DIGGER .. "purple_r1.tga", file = "purple_" },
+    { id = "gold", name = "Golden drill", text = "Not for sale", reward = "Open the gate", art = DIGGER .. "gold_r1.tga", file = "gold_" },
+  },
+  mine = {
+    { id = "old", name = "Old mine", text = "The original", price = 0, art = DIGGER .. "mine_classic.tga" },
+    { id = "frozen", name = "Frozen mine", text = "Icicles and snow", price = 60, art = DIGGER .. "mine_frozen.tga" },
+    { id = "jungle", name = "Overgrown mine", text = "Moss and vines", price = 60, art = DIGGER .. "mine_jungle.tga" },
+    { id = "crystal", name = "Crystal cave", text = "Glowing crystals", price = 80, art = DIGGER .. "mine_crystal.tga" },
+  },
+}
+local function golden() return RainsArcadeDB.digger and RainsArcadeDB.digger.golden or false end
+local function owns(look)
+  if look.reward then return golden() end
+  return look.price == 0 or db("owned")[look.id] or false
+end
+-- The look in use for "siege", "drill" or "mine".
+function ns.Look(slot)
+  local id = db("using")[slot] or (slot == "drill" and golden() and "gold") or nil
+  for _, look in ipairs(ns.LOOKS[slot]) do
+    if look.id == id and owns(look) then return look end
+  end
+  return ns.LOOKS[slot][1]
+end
+function ns.UseLook(slot, id) db("using")[slot] = id end
+
+-- Falling snow over part of a game. Call the result's Fall(dt) every frame.
+function ns.Snow(parent, w, h, count)
+  local f = CreateFrame("Frame", nil, parent)
+  f:SetPoint("TOPLEFT")
+  f:SetSize(w, h)
+  f:SetClipsChildren(true)
+  local inner = CreateFrame("Frame", nil, f)
+  inner:SetAllPoints()
+  local flakes, time = {}, 0
+  for i = 1, count do
+    local t = inner:CreateTexture(nil, "OVERLAY")
+    t:SetTexture(SHARED .. "flake.tga")
+    local size = 4 + math.random() * 7
+    t:SetSize(size, size)
+    t:SetAlpha(0.45 + math.random() * 0.45)
+    flakes[i] = { t = t, x = math.random() * w, y = math.random() * h, speed = 14 + size * 3.2, sway = math.random() * 6 }
+  end
+  function f:Fall(dt)
+    time = time + dt
+    for _, k in ipairs(flakes) do
+      k.y = k.y + k.speed * dt
+      if k.y > h + 8 then k.y, k.x = -8, math.random() * w end
+      k.t:ClearAllPoints()
+      k.t:SetPoint("CENTER", inner, "TOPLEFT", k.x + math.sin(time * 0.9 + k.sway) * 9, -k.y)
+    end
+  end
+  return f
+end
+
+-- ---------------------------------------------------------------- keeping count
+function ns.Bump(stat, n) local s = db("stats"); s[stat] = (s[stat] or 0) + (n or 1) end
+function ns.Best(stat, n) local s = db("stats"); s[stat] = math.max(s[stat] or 0, n) end
+function ns.Mark(stat, key)
+  local s = db("stats")
+  s[stat] = s[stat] or {}
+  s[stat][key] = true
+end
+local function stat(name) return db("stats")[name] or 0 end
+local function marks(name)
+  local n = 0
+  for _ in pairs(db("stats")[name] or {}) do n = n + 1 end
+  return n
+end
+local function flag(name) return function() return db("stats")[name] and 1 or 0, 1 end end
+local function siegeBest() return RainsArcadeDB.siege and RainsArcadeDB.siege.best or 0 end
+local function deepest() return RainsArcadeDB.digger and RainsArcadeDB.digger.deepest or 0 end
+local function upTo(get, goal) return function() return get(), goal end end
+local function count(name, goal) return function() return stat(name), goal end end
+local function kinds(name, goal) return function() return marks(name), goal end end
+
+local EASY, NORMAL, HARD = 10, 20, 40
+local S, D = SIEGE, DIGGER
+-- bar: show the count in the list. secret: hidden until it is earned.
+ns.ACHIEVEMENTS = {
+  { id = "S1", tab = "siege", name = "First Blood", text = "Clear your first wave", points = EASY, icon = S .. "m_murloc1.tga", get = upTo(siegeBest, 1) },
+  { id = "S2", tab = "siege", name = "Bear Necessities", text = "Beat the first boss", points = NORMAL, icon = S .. "m_boss1.tga", get = upTo(siegeBest, 10) },
+  { id = "S3", tab = "siege", name = "Siege Breaker", text = "Clear all 30 waves", points = HARD, icon = S .. "m_boss3.tga", get = upTo(siegeBest, 30), bar = true },
+  { id = "S4", tab = "siege", name = "No End in Sight", text = "Reach wave 40 in endless mode", points = HARD, icon = S .. "m_flyer3.tga",
+    get = function() return math.max(siegeBest(), stat("siegeWave")), 40 end, bar = true },
+  { id = "S5", tab = "siege", name = "Not One Step", text = "Clear 10 waves in a row without a leak", points = NORMAL, icon = S .. "m_turtle1.tga", get = count("siegeClean", 10), bar = true },
+  { id = "S6", tab = "siege", name = "Untouchable", text = "Clear wave 30 without losing a life", points = HARD, icon = S .. "life.tga", get = flag("siegeUntouched") },
+  { id = "S7", tab = "siege", name = "By a Thread", text = "Clear wave 30 with only 1 life left", points = NORMAL, icon = S .. "m_spider2.tga", get = flag("siegeThread"), secret = true },
+  { id = "S8", tab = "siege", name = "Guardian Slayer", text = "Defeat a guardian of every element", points = NORMAL, icon = S .. "m_golem2.tga", get = kinds("guardians", 6), bar = true },
+  { id = "S9", tab = "siege", name = "Mixologist", text = "Build all 15 combo towers", points = HARD, icon = S .. "t_LF.tga", get = kinds("combos", 15), bar = true },
+  { id = "S10", tab = "siege", name = "Heart of the World", text = "Build a Worldheart", points = HARD, icon = S .. "t_top.tga", get = flag("worldheart") },
+  { id = "S11", tab = "siege", name = "Purist", text = "Clear wave 30 with only one element", points = HARD, icon = S .. "t_W.tga", get = flag("siegePurist") },
+  { id = "S12", tab = "siege", name = "Back to Basics", text = "Clear wave 10 with only basic towers", points = NORMAL, icon = S .. "t_arrow.tga", get = flag("siegeBasics") },
+  { id = "S13", tab = "siege", name = "Gold Hoarder", text = "Earn 500 gold from interest in one wave", points = NORMAL, icon = S .. "coin.tga", get = count("siegeInterest", 500), bar = true },
+  { id = "S14", tab = "siege", name = "Exterminator", text = "Kill 5,000 monsters", points = HARD, icon = S .. "m_raptor2.tga", get = count("siegeKills", 5000), bar = true },
+
+  { id = "D1", tab = "digger", name = "Breaking Ground", text = "Sell your first ore", points = EASY, icon = D .. "i_copper.tga", get = flag("oreSold") },
+  { id = "D2", tab = "digger", name = "Going Deeper", text = "Reach 250 m", points = NORMAL, icon = D .. "i_drill.tga", get = upTo(deepest, 250), bar = true },
+  { id = "D3", tab = "digger", name = "Rock Bottom", text = "Reach the gate", points = HARD, icon = D .. "o_gate.tga", get = upTo(deepest, 988), bar = true },
+  { id = "D4", tab = "digger", name = "Open Sesame", text = "Open the gate and the chest", points = HARD, icon = D .. "o_vault.tga", get = function() return golden() and 1 or 0, 1 end },
+  { id = "D5", tab = "digger", name = "Full House", text = "Come home with a full cargo hold", points = EASY, icon = D .. "i_cargo.tga", get = flag("fullHold") },
+  { id = "D6", tab = "digger", name = "Running on Fumes", text = "Fly home with less than 1 fuel", points = NORMAL, icon = D .. "i_tank.tga", get = flag("fumes") },
+  { id = "D7", tab = "digger", name = "Scratch and Dent", text = "Fly home with less than 5 hull", points = NORMAL, icon = D .. "i_hull.tga", get = flag("dented") },
+  { id = "D8", tab = "digger", name = "Bone Collector", text = "Find 10 fossils", points = NORMAL, icon = D .. "o_fossil.tga", get = count("fossils", 10), bar = true },
+  { id = "D9", tab = "digger", name = "Treasure Hunter", text = "Open 10 old chests", points = NORMAL, icon = D .. "o_chest.tga", get = count("chests", 10), bar = true },
+  { id = "D10", tab = "digger", name = "Collector", text = "Mine all seven kinds of ore", points = NORMAL, icon = D .. "i_saph.tga", get = kinds("ores", 7), bar = true },
+  { id = "D11", tab = "digger", name = "Diamond Tipped", text = "Buy the diamond drill", points = NORMAL, icon = D .. "i_engine.tga", get = flag("diamond") },
+  { id = "D12", tab = "digger", name = "Hot Stuff", text = "Dig into lava and survive", points = EASY, icon = D .. "o_lava.tga", get = flag("hotStuff") },
+  { id = "D13", tab = "digger", name = "Goblin Taxi", text = "Get towed home 5 times", points = EASY, icon = D .. "pod_r1.tga", get = count("towed", 5), secret = true },
+  { id = "D14", tab = "digger", name = "Perfect Record", text = "Complete a mine without being towed", points = HARD, icon = D .. "i_kit.tga", get = flag("perfectMine") },
+
+  { id = "A1", tab = "arcade", name = "Frequent Flyer", text = "Play during 25 flights", points = NORMAL, icon = S .. "m_flyer1.tga", get = count("flights", 25), bar = true },
+  { id = "A2", tab = "arcade", name = "World Traveller", text = "Play during 100 flights", points = HARD, icon = S .. "m_flyer2.tga", get = count("flights", 100), bar = true },
+  { id = "A3", tab = "arcade", name = "Variety Pack", text = "Play every game", points = EASY, icon = D .. "i_game.tga", get = function() return marks("games"), #ns.games end, bar = true },
+  { id = "A4", tab = "arcade", name = "Completionist", text = "Get every other achievement", points = HARD, icon = STAR, bar = true,
+    get = function()
+      local n = 0
+      for _, a in ipairs(ns.ACHIEVEMENTS) do if a.id ~= "A4" and db("earned")[a.id] then n = n + 1 end end
+      return n, #ns.ACHIEVEMENTS - 1
+    end },
+}
+
+function ns.Points()
+  local earned, n = 0, 0
+  for _, a in ipairs(ns.ACHIEVEMENTS) do
+    if db("earned")[a.id] then earned, n = earned + a.points, n + 1 end
+  end
+  return earned - (RainsArcadeDB.spent or 0), earned, n
+end
+
+-- ---------------------------------------------------------------- pop-up
+local popup, waiting = nil, {}
+local SHOW = 4.5
+local function nextPopup()
+  local a = table.remove(waiting, 1)
+  if not a then popup:Hide(); return end
+  popup.time = 0
+  ns.SetIcon(popup.icon, a.icon)
+  popup.head:SetText(a.head or "Achievement earned")
+  popup.name:SetText(a.name)
+  popup.text:SetText(a.text)
+  popup.worth:SetText(a.points)
+  popup:Show()
+  ns.Sound("achieve")
+end
+function ns.CreatePopup(win)
+  popup = CreateFrame("Frame", nil, win)
+  popup:SetSize(330, 60)
+  popup:SetFrameLevel(win:GetFrameLevel() + 60)
+  ns.Rect(popup, "BACKGROUND", 1, 0.83, 0.37):SetAllPoints()
+  local fill = ns.Rect(popup, "BORDER", 0.20, 0.19, 0.115)
+  fill:SetPoint("TOPLEFT", 2, -2)
+  fill:SetPoint("BOTTOMRIGHT", -2, 2)
+  popup.icon = ns.Icon(popup, "ARTWORK", STAR, 46)
+  popup.icon:SetPoint("LEFT", 8, 0)
+  popup.head = ns.Text(popup, 11)
+  popup.head:SetPoint("TOPLEFT", 62, -8)
+  popup.name = ns.Text(popup, 16)
+  popup.name:SetPoint("TOPLEFT", 62, -21)
+  popup.name:SetTextColor(1, 0.82, 0.35)
+  popup.text = ns.Text(popup, 11)
+  popup.text:SetPoint("TOPLEFT", 62, -42)
+  local star = ns.Icon(popup, "ARTWORK", STAR, 20)
+  star:SetPoint("RIGHT", -38, 0)
+  popup.worth = ns.Text(popup, 16)
+  popup.worth:SetPoint("LEFT", star, "RIGHT", 3, 0)
+  popup.worth:SetTextColor(1, 0.82, 0.35)
+  popup:SetScript("OnUpdate", function(self, dt)
+    self.time = self.time + math.min(dt, 0.1)
+    local t = self.time
+    local k = math.min(1, t / 0.35, math.max(0, (SHOW - t) / 0.35))
+    self:SetAlpha(math.max(0.01, k))
+    self:ClearAllPoints()
+    self:SetPoint("TOP", win, "TOP", 0, -66 + (1 - k) * 34)
+    if t >= SHOW then nextPopup() end
+  end)
+  popup:Hide()
+end
+
+-- Looks for achievements that have just been reached.
+function ns.CheckAchievements()
+  local new = {}
+  for _ = 1, 2 do -- twice, so the last one can complete the Completionist
+    for _, a in ipairs(ns.ACHIEVEMENTS) do
+      if not db("earned")[a.id] then
+        local n, goal = a.get()
+        if n >= goal then
+          db("earned")[a.id] = true
+          new[#new + 1] = a
+        end
+      end
+    end
+  end
+  if #new == 0 or not popup then return end
+  if #new > 3 then -- the first time, with progress from before achievements existed
+    local points = 0
+    for _, a in ipairs(new) do points = points + a.points end
+    new = { { head = "Welcome to achievements!", name = "You already earned " .. #new, text = "See them all from the game menu.", points = points, icon = STAR } }
+  end
+  for _, a in ipairs(new) do waiting[#waiting + 1] = a end
+  if not popup:IsShown() then nextPopup() end
+end
+
+-- ---------------------------------------------------------------- pages
+local function pointsText(parent, x, y)
+  local t = ns.Text(parent, 14, "RIGHT")
+  t:SetPoint("TOPRIGHT", x - 23, y)
+  t:SetTextColor(1, 0.82, 0.35)
+  local star = ns.Icon(parent, "ARTWORK", STAR, 18)
+  star:SetPoint("TOPRIGHT", x, y + 2)
+  return t
+end
+local function paint(b, on)
+  if on then b.fill:SetColorTexture(0.56, 0.42, 0.11); b.edge:SetColorTexture(1, 0.83, 0.37)
+  else b.fill:SetColorTexture(0.17, 0.14, 0.11); b.edge:SetColorTexture(0.45, 0.36, 0.18) end
+end
+ns.Gild = paint
+
+ns.RegisterPage({
+  id = "achievements", name = "Achievements",
+  Create = function(self, f)
+    self.tab, self.tabs, self.cards = "siege", {}, {}
+    local x = 4
+    for _, t in ipairs({ { "siege", "Elemental Siege", 168 }, { "digger", "Goblin Digger", 158 }, { "arcade", "Arcade", 110 } }) do
+      local b = ns.Button(f, t[3], 28, "", function() self.tab = t[1]; self:Show() end)
+      b:SetPoint("TOPLEFT", x, -4)
+      b.title = t[2]
+      self.tabs[t[1]] = b
+      x = x + t[3] + 6
+    end
+    local shop = ns.Button(f, 70, 28, "Shop", function() ns.OpenPage("shop") end)
+    shop:SetPoint("TOPRIGHT", -4, -4)
+    paint(shop, true)
+    self.points = pointsText(f, -84, -10)
+    for i = 1, 14 do
+      local c = CreateFrame("Frame", nil, f)
+      c:SetSize(390, 66)
+      c:SetPoint("TOPLEFT", 4 + (i - 1) % 2 * 396, -40 - math.floor((i - 1) / 2) * 71)
+      c.edge = ns.Rect(c, "BACKGROUND", 0.27, 0.22, 0.14)
+      c.edge:SetAllPoints()
+      c.fill = ns.Rect(c, "BORDER", 0.13, 0.105, 0.08)
+      c.fill:SetPoint("TOPLEFT", 1, -1)
+      c.fill:SetPoint("BOTTOMRIGHT", -1, 1)
+      c.icon = ns.Icon(c, "ARTWORK", STAR, 42)
+      c.icon:SetPoint("LEFT", 9, 0)
+      c.name = ns.Text(c, 14)
+      c.name:SetPoint("TOPLEFT", 61, -10)
+      c.text = ns.Text(c, 11)
+      c.text:SetPoint("TOPLEFT", 61, -29)
+      c.back = ns.Rect(c, "ARTWORK", 0.05, 0.04, 0.035)
+      c.back:SetPoint("TOPLEFT", 61, -48)
+      c.back:SetSize(190, 7)
+      c.bar = ns.Rect(c, "OVERLAY", 0.85, 0.65, 0.22)
+      c.bar:SetPoint("TOPLEFT", 61, -48)
+      c.count = ns.Text(c, 11)
+      c.count:SetPoint("TOPLEFT", 258, -45)
+      c.worth = ns.Text(c, 14, "CENTER")
+      c.worth:SetPoint("CENTER", c, "RIGHT", -30, 8)
+      c.note = ns.Text(c, 11, "CENTER")
+      c.note:SetPoint("CENTER", c, "RIGHT", -30, -9)
+      self.cards[i] = c
+    end
+    self.total = ns.Text(f, 12)
+    self.total:SetPoint("BOTTOMLEFT", 6, 8)
+    self.total:SetTextColor(0.79, 0.74, 0.62)
+  end,
+  Show = function(self)
+    local free, earned, n = ns.Points()
+    self.points:SetText(free .. " points to spend")
+    self.total:SetText(("%d of %d achievements, %d points earned in total"):format(n, #ns.ACHIEVEMENTS, earned))
+    for id, b in pairs(self.tabs) do
+      local have, all = 0, 0
+      for _, a in ipairs(ns.ACHIEVEMENTS) do
+        if a.tab == id then all = all + 1; if db("earned")[a.id] then have = have + 1 end end
+      end
+      b.label:SetText(("%s %d / %d"):format(b.title, have, all))
+      paint(b, id == self.tab)
+    end
+    local i = 0
+    for _, a in ipairs(ns.ACHIEVEMENTS) do
+      if a.tab == self.tab then
+        i = i + 1
+        local c, done = self.cards[i], db("earned")[a.id] and true or false
+        local hidden = a.secret and not done
+        local value, goal = a.get()
+        ns.SetIcon(c.icon, hidden and SHARED .. "secret.tga" or a.icon)
+        c.icon:SetAlpha((done or hidden) and 1 or 0.45)
+        c.name:SetText(hidden and "???" or a.name)
+        c.text:SetText(hidden and "A secret. Keep playing to find it." or a.text)
+        if done then
+          c.name:SetTextColor(1, 0.82, 0.35); c.worth:SetTextColor(1, 0.82, 0.35)
+          c.edge:SetColorTexture(0.78, 0.60, 0.21); c.fill:SetColorTexture(0.20, 0.19, 0.115)
+        else
+          c.name:SetTextColor(0.93, 0.89, 0.78); c.worth:SetTextColor(0.79, 0.74, 0.62)
+          c.edge:SetColorTexture(0.27, 0.22, 0.14); c.fill:SetColorTexture(0.13, 0.105, 0.08)
+        end
+        c.worth:SetText(a.points)
+        c.note:SetText(done and "|cffa9dba0Earned|r" or "|cffc9bd9fpoints|r")
+        local bar = a.bar and not done and not hidden or false
+        c.back:SetShown(bar); c.bar:SetShown(bar); c.count:SetShown(bar)
+        if bar then
+          c.bar:SetSize(math.max(1, 190 * math.min(1, value / goal)), 7)
+          c.count:SetText(ns.Comma(math.min(value, goal)) .. " / " .. ns.Comma(goal))
+        end
+        c:Show()
+      end
+    end
+    for k = i + 1, #self.cards do self.cards[k]:Hide() end
+  end,
+})
+
+ns.RegisterPage({
+  id = "shop", name = "Point shop",
+  Create = function(self, f)
+    self.cards = {}
+    local intro = ns.Text(f, 12)
+    intro:SetPoint("TOPLEFT", 6, -11)
+    intro:SetText("Looks only. Nothing here makes the games easier.")
+    local list = ns.Button(f, 106, 28, "Achievements", function() ns.OpenPage("achievements") end)
+    list:SetPoint("TOPRIGHT", -4, -4)
+    self.points = pointsText(f, -120, -10)
+    local y = -36
+    for _, row in ipairs({ { "siege", "Elemental Siege maps", 132 }, { "drill", "Goblin Digger drills", 82 }, { "mine", "Goblin Digger mines", 92 } }) do
+      local slot, h = row[1], row[3]
+      local title = ns.Text(f, 13)
+      title:SetPoint("TOPLEFT", 6, y)
+      title:SetText(row[2])
+      title:SetTextColor(1, 0.82, 0.35)
+      for i, look in ipairs(ns.LOOKS[slot]) do
+        local c = CreateFrame("Frame", nil, f)
+        c:SetSize(192, h + 42)
+        c:SetPoint("TOPLEFT", 4 + (i - 1) * 198, y - 19)
+        c.edge = ns.Rect(c, "BACKGROUND", 0.45, 0.36, 0.18)
+        c.edge:SetAllPoints()
+        local fill = ns.Rect(c, "BORDER", 0.13, 0.105, 0.08)
+        fill:SetPoint("TOPLEFT", 1, -1)
+        fill:SetPoint("BOTTOMRIGHT", -1, 1)
+        c.picture = c:CreateTexture(nil, "ARTWORK")
+        if slot == "drill" then
+          c.picture:SetSize(96, 96)
+          c.picture:SetPoint("TOP", 0, 5)
+        else
+          c.picture:SetSize(190, h)
+          c.picture:SetPoint("TOP", 0, -1)
+        end
+        local name = ns.Text(c, 12)
+        name:SetPoint("BOTTOMLEFT", 8, 22)
+        name:SetText(look.name)
+        c.text = ns.Text(c, 11)
+        c.text:SetPoint("BOTTOMLEFT", 8, 7)
+        c.text:SetTextColor(0.79, 0.74, 0.62)
+        c.button = ns.Button(c, 58, 28, "", function() self:Click(slot, look) end)
+        c.button:SetPoint("BOTTOMRIGHT", -6, 6)
+        c.star = ns.Icon(c.button, "OVERLAY", STAR, 14)
+        c.star:SetPoint("LEFT", 8, 0)
+        c.state = ns.Text(c, 11, "RIGHT")
+        c.state:SetPoint("BOTTOMRIGHT", -8, 14)
+        c.slot, c.look = slot, look
+        self.cards[#self.cards + 1] = c
+      end
+      y = y - h - 68
+    end
+  end,
+  Click = function(self, slot, look)
+    if not owns(look) then
+      if look.reward or ns.Points() < look.price then return end
+      RainsArcadeDB.spent = (RainsArcadeDB.spent or 0) + look.price
+      db("owned")[look.id] = true
+    end
+    ns.UseLook(slot, look.id)
+    self:Show()
+  end,
+  Show = function(self)
+    local free = ns.Points()
+    self.points:SetText(free .. " points to spend")
+    for _, c in ipairs(self.cards) do
+      local look, mine = c.look, owns(c.look)
+      local used = ns.Look(c.slot) == look
+      c.picture:SetTexture(look.xmas and ns.IsChristmas() and look.xmas or look.art)
+      if c.slot == "siege" then c.picture:SetTexCoord(0, 1, 0, 0.78) end
+      c.text:SetText(look.xmas and ns.IsChristmas() and "Dressed for Christmas" or look.text)
+      c.button:SetShown(not used and (mine or not look.reward))
+      c.star:SetShown(not mine)
+      c.button.label:ClearAllPoints()
+      c.button.label:SetPoint("CENTER", mine and 0 or 8, 0)
+      c.button.label:SetText(mine and "Use" or tostring(look.price))
+      local ok = mine or (look.price or 0) <= free
+      c.button:SetOn(ok); paint(c.button, ok and not mine)
+      c.state:SetText(used and "|cffa9dba0In use|r" or look.reward and not mine and "|cffc9bd9f" .. look.reward .. "|r" or "")
+      if used then c.edge:SetColorTexture(0.37, 0.68, 0.43) else c.edge:SetColorTexture(0.45, 0.36, 0.18) end
+    end
+  end,
+})
