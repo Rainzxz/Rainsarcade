@@ -2,6 +2,7 @@
 
 Minigames to play on your flight paths in World of Warcraft Forever. The arcade opens
 when you take off, closes when you land, and saves your game for the next flight.
+**Fully made with Claude AI**
 
 ## Games
 
