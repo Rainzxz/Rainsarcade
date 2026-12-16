@@ -18,14 +18,16 @@ local paused, selected      -- selected is a cell id
 local placing, hovered      -- placing is a tower key, hovered a shop button
 local map, snow, lastWave
 local portals = {}
-local root, board, ground, field, hud, panel, bar, grid, ghost, pauseBar
+local root, board, ground, field, hud, panel, bar, grid, ghost, pauseBar, chooser
 local towerPool, creepPool, shotPool, fx = {}, {}, {}, {}
 local ring, marker, hoverMark, banner
 local dirty, autoWait, message, messageFor = true, 0, nil, 0
 
 local function store()
   RainsArcadeDB.siege = RainsArcadeDB.siege or { best = 0, bestScore = 0, auto = false, speed = 1 }
-  return RainsArcadeDB.siege
+  local db = RainsArcadeDB.siege
+  db.roads = db.roads or { winding = db.best } -- the best wave on each road
+  return db
 end
 local function colorOf(elem)
   if elem then return unpack(TD.ELEMENTS[elem].color) end
@@ -48,12 +50,36 @@ local function towerIcon(key) return ART .. "t_" .. key .. ".tga" end
 local function creepIcon(trait, theme) return ART .. "m_" .. TD.TRAITS[trait].art .. theme .. ".tga" end
 local function say(text) message, messageFor = text, 3.5 end
 
-local function newGame()
-  S = TD.New()
+-- The map picture of a road in the look that is in use.
+local function mapPicture(road)
+  local look = ns.Look("siege")
+  local christmas = look.xmas and ns.IsChristmas() or false
+  local art = christmas and look.xmas or look.art
+  return (art:gsub("%.tga$", road.file .. ".tga")), christmas or look.id == "snow"
+end
+local function applyRoad()
+  local picture, snowing = mapPicture(TD.road)
+  map:SetTexture(picture)
+  snow:SetShown(snowing)
+  local way = TD.road.way
+  for i, p in ipairs(portals) do
+    local at = i == 1 and way[1] or way[#way]
+    p.x, p.y = at[1] + 0.017, at[2] < 1 and 0.463 or 13.743
+    place(p.swirl, p.x, p.y)
+  end
+  dirty = true
+end
+
+local function newGame(road)
+  S = TD.New(nil, road)
   store().run = S
   selected, placing, paused, autoWait, dirty = nil, nil, false, 0, true
   message, messageFor = nil, 0
+  applyRoad()
 end
+
+-- A game nobody has touched yet; the road can still be chosen.
+local function untouched() return S.wave == 0 and S.freePick and next(S.towers) == nil end
 
 -- ---------------------------------------------------------------- descriptions
 local function pct(n) return math.floor(n * 100 + 0.5) .. "%" end
@@ -262,7 +288,7 @@ local function refreshTowers()
   end
 
   for id, tile in pairs(grid) do
-    tile:SetShown(placing ~= nil and S.towers[id] == nil)
+    tile:SetShown(placing ~= nil and S.towers[id] == nil and not TD.IsPath(TD.CellXY(id)))
   end
   if selected then
     local x, y = TD.CellXY(selected)
@@ -470,6 +496,8 @@ function TD.Emit(what, a, b, c, d, e)
     local db = store()
     db.best = math.max(db.best, what == "lost" and S.wave - 1 or S.wave)
     db.bestScore = math.max(db.bestScore, S.score)
+    local id = TD.road.id
+    db.roads[id] = math.max(db.roads[id] or 0, what == "lost" and S.wave - 1 or S.wave)
   end
   achieve(what, a, b)
 end
@@ -557,9 +585,7 @@ local function refreshHud()
   if paused or S.over then
     pauseBar.text:SetText(S.over and ("Lost at wave " .. S.wave) or "Paused")
     pauseBar.resume:SetShown(not S.over)
-    pauseBar.restart.label:SetText(S.over and "New game" or pauseBar.sure and "Click again to restart" or "Restart")
-  else
-    pauseBar.sure = false
+    pauseBar.restart.label:SetText(S.over and "New game" or "Start over")
   end
 
   local text = messageFor > 0 and message or nil
@@ -612,6 +638,7 @@ end
 
 local function onUpdate(_, dt)
   dt = math.min(dt, 0.1)
+  if chooser:IsShown() then return end
   local db = store()
   if not paused and not S.over then
     if S.active or #S.creeps > 0 or #S.shots > 0 then
@@ -662,6 +689,71 @@ local function onUpdate(_, dt)
 end
 
 -- ---------------------------------------------------------------- setup
+-- The page that asks which road to defend, before every new game.
+local function buildChooser()
+  chooser = CreateFrame("Frame", nil, root)
+  chooser:SetFrameLevel(field:GetFrameLevel() + 10)
+  chooser:SetPoint("TOPLEFT", -8, 4)
+  chooser:SetPoint("BOTTOMRIGHT", 8, -8)
+  chooser:EnableMouse(true)
+  ns.Rect(chooser, "BACKGROUND", 0.09, 0.08, 0.07):SetAllPoints()
+  local title = ns.Text(chooser, 20)
+  title:SetPoint("TOPLEFT", 22, -24)
+  title:SetText("Choose a road")
+  title:SetTextColor(1, 0.82, 0.35)
+  chooser.note = ns.Text(chooser, 12)
+  chooser.note:SetPoint("TOPLEFT", 22, -54)
+  chooser.back = ns.Button(chooser, 130, 28, "Back to my game", function() chooser:Hide() end)
+  chooser.back:SetPoint("TOPRIGHT", -20, -20)
+  chooser.cards = {}
+  for i, road in ipairs(TD.ROADS) do
+    local c = ns.Button(chooser, 246, 336, nil, function()
+      if chooser.running and chooser.sure ~= road then -- ending a game takes a second click
+        chooser.sure = road
+        chooser:Refresh()
+        return
+      end
+      newGame(road.id)
+      chooser:Hide()
+    end)
+    c:SetPoint("TOPLEFT", 20 + (i - 1) * 258, -88)
+    c.picture = c:CreateTexture(nil, "ARTWORK")
+    c.picture:SetSize(238, 238)
+    c.picture:SetPoint("TOP", 0, -4)
+    local name = ns.Text(c, 16)
+    name:SetPoint("TOPLEFT", 12, -252)
+    name:SetText(road.name)
+    name:SetTextColor(1, 0.82, 0.35)
+    local text = ns.Text(c, 12)
+    text:SetPoint("TOPLEFT", 12, -276)
+    text:SetText(road.text)
+    c.best = ns.Text(c, 12)
+    c.best:SetPoint("TOPLEFT", 12, -302)
+    c.best:SetTextColor(0.6, 0.85, 0.5)
+    c.road = road
+    chooser.cards[i] = c
+  end
+  function chooser:Open()
+    self.running, self.sure = not S.over and not untouched(), nil
+    paused = S.active or #S.creeps > 0
+    self.back:SetShown(self.running)
+    self.note:SetText(self.running and "|cffff8d7aThis ends the game you are playing now.|r" or "Every road keeps its own best wave.")
+    for _, c in ipairs(self.cards) do
+      c.picture:SetTexture((mapPicture(c.road)))
+    end
+    self:Refresh()
+    self:Show()
+  end
+  function chooser:Refresh()
+    local roads = store().roads
+    for _, c in ipairs(self.cards) do
+      local best, sure = roads[c.road.id] or 0, self.sure == c.road
+      c.best:SetText(sure and "|cffff8d7aClick again to end your game|r" or best > 0 and "Best: wave " .. best or "Not played yet")
+      if sure then c.edge:SetColorTexture(1, 0.55, 0.48) else c.edge:SetColorTexture(0.45, 0.36, 0.18) end
+    end
+  end
+end
+
 function game:Create(frame)
   root = frame
   local W, H = MAP_W, MAP_H
@@ -718,12 +810,10 @@ function game:Create(frame)
   grid = {} -- shows the free squares while a tower is being placed
   for cy = 1, TD.ROWS do
     for cx = 1, TD.COLS do
-      if not TD.IsPath(cx, cy) then
-        local tile = ns.Rect(ground, "BORDER", 0.82, 1, 0.6, 0.15)
-        tile:SetSize(CELL - 2, CELL - 2)
-        place(tile, cx, cy)
-        grid[TD.CellId(cx, cy)] = tile
-      end
+      local tile = ns.Rect(ground, "BORDER", 0.82, 1, 0.6, 0.15)
+      tile:SetSize(CELL - 2, CELL - 2)
+      place(tile, cx, cy)
+      grid[TD.CellId(cx, cy)] = tile
     end
   end
 
@@ -740,12 +830,7 @@ function game:Create(frame)
   pauseBar.text:SetPoint("LEFT", 14, 0)
   pauseBar.text:SetTextColor(1, 0.82, 0.35)
   pauseBar.restart = ns.Button(pauseBar, 150, 28, "Restart", function()
-    if S.over or pauseBar.sure then
-      pauseBar.sure = false
-      newGame()
-    else
-      pauseBar.sure = true -- a running game asks once more
-    end
+    chooser:Open()
   end)
   pauseBar.restart:SetPoint("RIGHT", -7, 0)
   pauseBar.resume = ns.Button(pauseBar, 100, 28, "Resume", function() paused = false end)
@@ -868,7 +953,8 @@ function game:Create(frame)
   bar.auto:SetPoint("RIGHT", bar.speed, "LEFT", -6, 0)
 
   S = TD.Load(store().run)
-  if not S then newGame() end
+  if not S then S = TD.New() end -- the road is chosen first, see game:Show
+  buildChooser()
   for _, t in pairs(S.towers) do builtTower(t.key) end -- towers from before achievements existed
   root:SetScript("OnUpdate", onUpdate)
 end
@@ -876,11 +962,9 @@ end
 function game:Show()
   -- A wave in progress waits for you to press Resume.
   paused = S.active or #S.creeps > 0
-  dirty = true
-  local look = ns.Look("siege")
-  local christmas = look.xmas and ns.IsChristmas() or false
-  map:SetTexture(christmas and look.xmas or look.art)
-  snow:SetShown(christmas or look.id == "snow")
+  applyRoad()
+  chooser:SetShown(false)
+  if untouched() then chooser:Open() end
 end
 function game:Pause()
   if S then paused = S.active or #S.creeps > 0 end
@@ -903,7 +987,7 @@ game.help = {
   { ART .. "t_LF.tga", "Combo towers", "Own two elements to build the tower that mixes them. There are 15, each with its own trick. Own all six elements to build the Worldheart." },
   { ART .. "coin.tga", "Save gold", "After every wave you earn interest on the gold you did not spend, 10% to begin with. Saving pays off, as long as your towers hold." },
   { ART .. "life.tga", "Protect your lives", "You have 20 lives. A monster that gets through costs 1, a boss or a guardian costs 3. Some fly, and the Cannon Tower can't hit those." },
-  { ART .. "m_boss1.tga", "Win", "Clear all 30 waves. Every 10th wave is a boss. After that you can keep going for as long as you last." },
+  { ART .. "m_boss1.tga", "Win", "Clear all 30 waves. Every 10th wave is a boss. After that you can keep going for as long as you last. Then try another road." },
 }
 
 ns.RegisterGame(game)

@@ -95,21 +95,36 @@ TD.TRAITS = {
 -- Harder kinds join the mix as the game goes on.
 local TRAIT_LIST = { "normal", "fast", "swarm", "tough", "regen", "air", "immune" }
 
--- Path, in cell coordinates (cell 1,1 is top left). Creeps walk cell centres.
-local WAY = { {2,0.4}, {2,7}, {5,7}, {5,4}, {10,4}, {10,9}, {2,9}, {2,12}, {14,12}, {14,2}, {5,2}, {5,0.4} }
-local SEGMENTS, PATH = {}, {}
-TD.PATH_LENGTH = 0
-for i = 1, #WAY - 1 do
-  local a, b = WAY[i], WAY[i + 1]
-  local dx, dy = b[1] - a[1], b[2] - a[2]
-  local len = math.abs(dx) + math.abs(dy)
-  dx, dy = dx / len, dy / len
-  SEGMENTS[i] = { x = a[1], y = a[2], dx = dx, dy = dy, from = TD.PATH_LENGTH, len = len }
-  TD.PATH_LENGTH = TD.PATH_LENGTH + len
-  for n = 0, len, 0.2 do
-    PATH[math.floor(a[2] + dy * n + 0.5) * 100 + math.floor(a[1] + dx * n + 0.5)] = true
+-- The roads, in cell coordinates (cell 1,1 is top left). Monsters walk cell centres.
+-- file: ending of the map pictures. hp: monster health, so all roads are about as hard.
+TD.ROADS = {
+  { id = "winding", name = "Winding Road", text = "Twists around the middle.", file = "", hp = 1,
+    way = { {2,0.4}, {2,7}, {5,7}, {5,4}, {10,4}, {10,9}, {2,9}, {2,12}, {14,12}, {14,2}, {5,2}, {5,0.4} } },
+  { id = "cross", name = "Crossroads", text = "Crosses itself twice.", file = "_cross", hp = 1.10,
+    way = { {4,0.4}, {4,11}, {12,11}, {12,6}, {2,6}, {2,2}, {14,2}, {14,13.6} } },
+  { id = "crown", name = "Crown", text = "Short, with long straight sides.", file = "_crown", hp = 0.95,
+    way = { {8,0.4}, {8,3}, {2,3}, {2,12}, {6,12}, {6,5}, {10,5}, {10,12}, {14,12}, {14,3}, {11,3}, {11,0.4} } },
+}
+local SEGMENTS, PATH
+-- Switches to the road with this id. Games from before there was a choice have none.
+function TD.UseRoad(id)
+  TD.road = TD.ROADS[1]
+  for _, road in ipairs(TD.ROADS) do if road.id == id then TD.road = road end end
+  SEGMENTS, PATH, TD.PATH_LENGTH = {}, {}, 0
+  local way = TD.road.way
+  for i = 1, #way - 1 do
+    local a, b = way[i], way[i + 1]
+    local dx, dy = b[1] - a[1], b[2] - a[2]
+    local len = math.abs(dx) + math.abs(dy)
+    dx, dy = dx / len, dy / len
+    SEGMENTS[i] = { x = a[1], y = a[2], dx = dx, dy = dy, from = TD.PATH_LENGTH, len = len }
+    TD.PATH_LENGTH = TD.PATH_LENGTH + len
+    for n = 0, len, 0.2 do
+      PATH[math.floor(a[2] + dy * n + 0.5) * 100 + math.floor(a[1] + dx * n + 0.5)] = true
+    end
   end
 end
+TD.UseRoad()
 
 function TD.CellId(x, y) return y * 100 + x end
 function TD.CellXY(id) return id % 100, math.floor(id / 100) end
@@ -128,9 +143,10 @@ end
 -- The UI replaces this to draw effects and messages.
 TD.Emit = function() end
 
-function TD.New(seed)
+function TD.New(seed, road)
+  TD.UseRoad(road)
   return {
-    v = TD.SAVE_VERSION, seed = seed or math.random(1, 100000),
+    v = TD.SAVE_VERSION, road = TD.road.id, seed = seed or math.random(1, 100000),
     gold = TD.START_GOLD, lives = TD.START_LIVES, wave = 0, score = 0, kills = 0,
     wood = 1, freePick = true, interest = TD.INTEREST, tracked = true,
     elements = { L = 0, S = 0, W = 0, F = 0, N = 0, E = 0 },
@@ -145,7 +161,9 @@ function TD.Load(s)
   if s.v == 2 then -- v1.1 counted element choices instead of wood
     s.v, s.wood, s.picks, s.livesBought = 3, s.picks, nil, nil
   end
-  return s.v == TD.SAVE_VERSION and s or nil
+  if s.v ~= TD.SAVE_VERSION then return nil end
+  TD.UseRoad(s.road)
+  return s
 end
 
 function TD.WoodFor(n)
@@ -174,7 +192,7 @@ function TD.Theme(n) return math.floor((math.max(n, 1) - 1) / 10) % 3 + 1 end
 function TD.BaseHP(n)
   local hp = 34 * 1.225 ^ (n - 1) + 9 * (n - 1)
   if n > TD.WAVES then hp = hp * 1.12 ^ (n - TD.WAVES) end
-  return hp
+  return hp * TD.road.hp
 end
 function TD.BaseGold(n) return 55 * 1.145 ^ (n - 1) end
 

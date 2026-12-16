@@ -16,7 +16,7 @@ only change the looks.
 
 ## Install
 
-1. Download `RainsArcade-<version>.zip` from the Releases page.
+1. Download the newest `RainsArcade` zip from the Releases page.
 2. Close WoW and unzip it into `World of Warcraft\_forever_\Interface\AddOns`.
 3. Start WoW. The arcade opens on your next flight, from the minimap button, or with
    `/arcade`.

@@ -1,9 +1,10 @@
 ## Interface: 16001
 ## Title: Rain's Arcade
 ## Notes: Minigames to play while you are on a flight path.
-## Version: v1.8
+## Version: v1.0
 ## IconTexture: Interface\AddOns\RainsArcade\Media\Siege\t_top.tga
 ## SavedVariables: RainsArcadeDB
+## X-Curse-Project-ID: 1880611
 ## OptionalDeps: FlightGames
 ## AddonCompartmentFunc: RainsArcade_OnCompartmentClick
 

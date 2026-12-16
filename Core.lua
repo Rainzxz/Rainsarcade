@@ -321,7 +321,7 @@ end
 local function buildVolume(bar, anchor)
   volume = CreateFrame("Frame", nil, bar)
   volume:SetSize(178, 22)
-  volume:SetPoint("RIGHT", anchor, "LEFT", -50, 0) -- leaves room for the version
+  volume:SetPoint("RIGHT", anchor, "LEFT", -84, 0) -- leaves room for the version
   local label = ns.Text(volume, 11)
   label:SetPoint("LEFT", 0, 0)
   label:SetText("Volume")
@@ -560,6 +560,10 @@ events:SetScript("OnEvent", function(_, event, arg)
       events.imported = nil
       print("|cffffd45eRain's Arcade:|r your Flight Games progress has moved here. You can delete the old FlightGames folder.")
     end
+    if RainsArcadeDB.kept and not events.told then
+      events.told = true
+      print("|cffffd45eRain's Arcade:|r this is a fresh start. Your own progress is kept safe, /arcade restore brings it back.")
+    end
     if not events.ticker then events.ticker = C_Timer.NewTicker(1, checkFlight) end
   elseif event == "PLAYER_LOGOUT" then
     restoreVolume()
@@ -570,6 +574,22 @@ end)
 
 function RainsArcade_OnCompartmentClick() ns.Toggle() end
 
+-- "/arcade fresh" starts with empty progress, for example for screenshots, and keeps
+-- the real progress in RainsArcadeDB.kept. "/arcade restore" brings it back.
+local SETTINGS = { "openOnFlight", "closeOnLanding", "christmas", "sound", "volume", "scale", "pos", "minimap", "minimapAngle" }
+local function swapProgress(fresh)
+  if fresh == (RainsArcadeDB.kept ~= nil) then
+    print("|cffffd45eRain's Arcade:|r " .. (fresh and "you already have a fresh start. /arcade restore brings your own progress back."
+      or "there is no progress to bring back, you are playing with your own."))
+    return
+  end
+  ns.Close() -- also puts WoW's dialog volume back
+  local old = RainsArcadeDB
+  RainsArcadeDB = fresh and { kept = old } or old.kept
+  for _, key in ipairs(SETTINGS) do RainsArcadeDB[key] = old[key] end
+  ReloadUI()
+end
+
 SLASH_RAINSARCADE1, SLASH_RAINSARCADE2 = "/arcade", "/fgames"
 SlashCmdList.RAINSARCADE = function(msg)
   local scale = tonumber((msg or ""):match("^%s*scale%s+([%d%.]+)"))
@@ -577,6 +597,8 @@ SlashCmdList.RAINSARCADE = function(msg)
     RainsArcadeDB.scale = math.min(1.5, math.max(0.5, scale))
     ns.Open()
     win:SetScale(RainsArcadeDB.scale)
+  elseif (msg or ""):find("^%s*fresh") then swapProgress(true)
+  elseif (msg or ""):find("^%s*restore") then swapProgress(false)
   else
     ns.Toggle()
   end

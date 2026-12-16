@@ -350,7 +350,7 @@ ns.RegisterPage({
     list:SetPoint("TOPRIGHT", -4, -4)
     self.points = pointsText(f, -120, -10)
     local y = -36
-    for _, row in ipairs({ { "siege", "Elemental Siege maps", 132 }, { "drill", "Goblin Digger drills", 82 }, { "mine", "Goblin Digger mines", 92 } }) do
+    for _, row in ipairs({ { "siege", "Elemental Siege map themes (for every road)", 132 }, { "drill", "Goblin Digger drills", 82 }, { "mine", "Goblin Digger mines", 92 } }) do
       local slot, h = row[1], row[3]
       local title = ns.Text(f, 13)
       title:SetPoint("TOPLEFT", 6, y)
