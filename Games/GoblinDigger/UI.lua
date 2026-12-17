@@ -49,7 +49,7 @@ local SKINS = {
   jungle = { ground = { 0.47, 0.80, 0.40 }, hole = { 0.62, 0.74, 0.50 }, top = "vines", floor = "grass" },
   crystal = { ground = { 0.62, 0.46, 0.92 }, hole = { 0.74, 0.58, 0.95 }, dots = "crystals" },
 }
-local skin, drillFile, christmas, hat, snow, arrow = SKINS.old, "pod_", false, nil, nil, nil
+local skin, drillFile, christmas, season, hat, snow, arrow = SKINS.old, "pod_", false, nil, nil, nil, nil
 local LAYERS = { { 1, 1.00, 0.90, 0.80 }, { 28, 0.92, 0.74, 0.62 }, { 75, 0.70, 0.56, 0.62 }, { 150, 0.50, 0.46, 0.68 },
                  { 236, 0.42, 0.36, 0.58 }, { 241, 0.62, 0.30, 0.28 } }
 local function groundColor(r)
@@ -893,7 +893,7 @@ local function onUpdate(_, dt)
   drawSound(not paused and not windows.done:IsShown())
   drawEffects(paused and 0 or dt)
   local inTown = S.parked and math.abs(camY - TOWN_CAM) < 0.05
-  snow:SetShown(christmas and inTown)
+  snow:SetShown(inTown and season ~= nil and season ~= "summer")
   if snow:IsShown() then snow:Fall(dt) end
   for _, b in ipairs(houses) do b:SetShown(inTown) end
   if panelDirty then panelDirty = false; refreshPanel() end
@@ -952,13 +952,13 @@ function game:Create(frame)
   surface:SetFrameLevel(level + 2)
   for i = 1, 3 do
     local t = surface:CreateTexture(nil, "BACKGROUND")
-    t:SetTexture(ART .. "sky.tga")
+    t:SetTexture(ART .. "air.blp")
     t:SetSize(CELL * 11 + 0.5, CELL * 6.7)
     if i ~= 2 then t:SetTexCoord(1, 0, 0, 1) end
     skies[i] = t
   end
   houses.picture = surface:CreateTexture(nil, "ARTWORK")
-  houses.picture:SetTexture(ART .. "town.tga")
+  houses.picture:SetTexture(ART .. "village.blp")
   houses.picture:SetSize(CELL * 11, CELL * 6.7)
 
   front = CreateFrame("Frame", nil, view)
@@ -1045,9 +1045,17 @@ function game:Create(frame)
   root:SetScript("OnUpdate", onUpdate)
 end
 
+-- The town and its sky wear the season; the mine below stays the same all year.
+function game:Repaint()
+  local name = season and "_" .. season or ""
+  for _, t in ipairs(skies) do t:SetTexture(ART .. "air" .. name .. ".blp") end
+  houses.picture:SetTexture(ART .. "village" .. name .. ".blp")
+end
 function game:Show()
   paused = not S.parked -- a trip in progress waits for Resume
-  christmas = ns.IsChristmas()
+  season = ns.Season()
+  christmas = season == "xmas"
+  if season then snow:Dress((season == "spring" or season == "autumn") and season or "snow") end
   drillFile = ns.Look("drill").file
   local id = ns.Look("mine").id
   skin = SKINS[id]
@@ -1063,8 +1071,7 @@ function game:Show()
     if top then w.top:SetTexture(ART .. "deco_" .. top .. ".tga"); w.top:SetAlpha(skin.dots and 0.45 or 1) end
     if skin.floor then w.floor:SetTexture(ART .. "deco_" .. skin.floor .. ".tga") end
   end
-  for _, t in ipairs(skies) do t:SetTexture(ART .. (christmas and "sky_xmas.tga" or "sky.tga")) end
-  houses.picture:SetTexture(ART .. (christmas and "town_xmas.tga" or "town.tga"))
+  self:Repaint()
   dirty, panelDirty = true, true
   moveCamera(0, true)
 end

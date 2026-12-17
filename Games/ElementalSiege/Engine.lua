@@ -99,12 +99,13 @@ local TRAIT_LIST = { "normal", "fast", "swarm", "tough", "regen", "air", "immune
 -- file: ending of the map pictures. hp: monster health, so all roads are about as hard.
 TD.ROADS = {
   { id = "winding", name = "Winding Road", text = "Twists around the middle.", file = "", hp = 1,
-    way = { {2,0.4}, {2,7}, {5,7}, {5,4}, {10,4}, {10,9}, {2,9}, {2,12}, {14,12}, {14,2}, {5,2}, {5,0.4} } },
+    way = { {5,0.4}, {5,2}, {2,2}, {2,7}, {5,7}, {5,4}, {10,4}, {10,9}, {2,9}, {2,12}, {14,12}, {14,2}, {8,2}, {8,0.4} } },
   { id = "cross", name = "Crossroads", text = "Crosses itself twice.", file = "_cross", hp = 1.10,
     way = { {4,0.4}, {4,11}, {12,11}, {12,6}, {2,6}, {2,2}, {14,2}, {14,13.6} } },
   { id = "crown", name = "Crown", text = "Short, with long straight sides.", file = "_crown", hp = 0.95,
     way = { {8,0.4}, {8,3}, {2,3}, {2,12}, {6,12}, {6,5}, {10,5}, {10,12}, {14,12}, {14,3}, {11,3}, {11,0.4} } },
 }
+local refreshAuras -- further down
 local SEGMENTS, PATH
 -- Switches to the road with this id. Games from before there was a choice have none.
 function TD.UseRoad(id)
@@ -163,6 +164,18 @@ function TD.Load(s)
   end
   if s.v ~= TD.SAVE_VERSION then return nil end
   TD.UseRoad(s.road)
+  -- Winding Road got a new first turn in v1.1: towers where the road is now give all their gold back.
+  local moved = 0
+  for id, t in pairs(s.towers) do
+    if TD.IsPath(TD.CellXY(id)) then
+      moved, s.gold = moved + 1, s.gold + TD.TOWERS[t.key].total[t.level]
+      s.towers[id] = nil
+    end
+  end
+  if moved > 0 then
+    s.moved = moved -- until the game has told the player
+    refreshAuras(s)
+  end
   return s
 end
 
@@ -253,7 +266,7 @@ local function dist2(ax, ay, bx, by)
 end
 
 -- Support towers: only the best bonus of each kind counts.
-local function refreshAuras(s)
+function refreshAuras(s)
   for id, t in pairs(s.towers) do
     local x, y = TD.CellXY(id)
     t.haste, t.power = 0, 0

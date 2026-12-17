@@ -53,9 +53,8 @@ local function say(text) message, messageFor = text, 3.5 end
 -- The map picture of a road in the look that is in use.
 local function mapPicture(road)
   local look = ns.Look("siege")
-  local christmas = look.xmas and ns.IsChristmas() or false
-  local art = christmas and look.xmas or look.art
-  return (art:gsub("%.tga$", road.file .. ".tga")), christmas or look.id == "snow"
+  local art, season = ns.LookArt(look)
+  return (art:gsub("%.blp$", road.file .. ".blp")), season == "xmas" or season == "snow"
 end
 local function applyRoad()
   local picture, snowing = mapPicture(TD.road)
@@ -616,7 +615,7 @@ end
 local function drawPortals(dt)
   for _, p in ipairs(portals) do
     p.time = p.time + dt * (S.active and 1.6 or 1)
-    local frame = math.floor(p.time / TURN * FRAMES) % FRAMES
+    local frame = FRAMES - 1 - math.floor(p.time / TURN * FRAMES) % FRAMES -- played backwards, so it spins inwards
     local col, row = frame % 8, math.floor(frame / 8)
     p.swirl:SetTexCoord(col / 8, (col + 1) / 8, row / 4, (row + 1) / 4)
     local beat = 0.5 + 0.5 * math.sin(p.time * 2.2)
@@ -965,6 +964,10 @@ function game:Show()
   applyRoad()
   chooser:SetShown(false)
   if untouched() then chooser:Open() end
+  if S.moved then
+    say("The road has changed. You got the gold back for " .. S.moved .. (S.moved == 1 and " tower." or " towers."))
+    messageFor, S.moved = 7, nil
+  end
 end
 function game:Pause()
   if S then paused = S.active or #S.creeps > 0 end

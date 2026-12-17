@@ -1,17 +1,21 @@
-## Interface: 16001
+## Interface: 120107, 16001
 ## Title: Rain's Arcade
-## Notes: Minigames to play while you are on a flight path.
-## Version: v1.0
+## Notes: Minigames for flight paths, raid breaks and other waiting time.
+## Version: v1.1
 ## IconTexture: Interface\AddOns\RainsArcade\Media\Siege\t_top.tga
 ## SavedVariables: RainsArcadeDB
 ## X-Curse-Project-ID: 1880611
-## OptionalDeps: FlightGames
+## OptionalDeps: FlightGames, BigWigs
 ## AddonCompartmentFunc: RainsArcade_OnCompartmentClick
 
 Core.lua
+Version.lua
 Progress.lua
 Help.lua
+Settings.lua
 Games\ElementalSiege\Engine.lua
 Games\ElementalSiege\UI.lua
 Games\GoblinDigger\Engine.lua
 Games\GoblinDigger\UI.lua
+Games\MasterAlchemist\Engine.lua
+Games\MasterAlchemist\UI.lua

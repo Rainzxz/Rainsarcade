@@ -8,7 +8,7 @@ ns.games = {}
 
 local FONT = STANDARD_TEXT_FONT
 local ICONS = "Interface\\Icons\\"
-local DEFAULTS = { openOnFlight = true, closeOnLanding = true, christmas = true, sound = true, scale = 1, minimap = true, minimapAngle = 3.7 }
+local DEFAULTS = { openOnFlight = true, closeOnLanding = true, closeOnReady = true, breakTimer = true, seasons = true, sound = true, scale = 1, minimap = true, minimapAngle = 3.7 }
 
 -- ---------------------------------------------------------------- widgets
 function ns.Rect(parent, layer, r, g, b, a)
@@ -78,6 +78,58 @@ function ns.Check(parent, label, get, set)
   function b:Refresh() mark:SetShown(get() and true or false) end
   b:SetScript("OnClick", function(self) set(not get()); self:Refresh() end)
   return b
+end
+
+-- A slider with its percentage behind it. "moving" gets the value while the player drags,
+-- "done" when the mouse button is let go.
+function ns.Slider(parent, W, low, high, step, get, moving, done)
+  local slide = CreateFrame("Frame", nil, parent)
+  slide:SetSize(W, 22)
+  slide:EnableMouse(true)
+  local edge = ns.Rect(slide, "BACKGROUND", 0.45, 0.36, 0.18)
+  edge:SetSize(W, 6)
+  edge:SetPoint("LEFT")
+  local groove = ns.Rect(slide, "BORDER", 0.05, 0.04, 0.035)
+  groove:SetSize(W - 2, 4)
+  groove:SetPoint("LEFT", 1, 0)
+  local full = ns.Rect(slide, "ARTWORK", 0.85, 0.65, 0.22)
+  full:SetPoint("LEFT", 1, 0)
+  local knob = ns.Rect(slide, "OVERLAY", 1, 0.83, 0.37)
+  knob:SetSize(7, 14)
+  local number = ns.Text(slide, 11, "RIGHT")
+  number:SetPoint("RIGHT", 38, 0)
+  local value
+  local function draw()
+    local part = math.max(0, math.min(1, (value - low) / (high - low)))
+    full:SetSize(math.max(1, (W - 2) * part), 4)
+    knob:ClearAllPoints()
+    knob:SetPoint("CENTER", slide, "LEFT", 4 + (W - 8) * part, 0)
+    number:SetText(math.floor(value * 100 + 0.5) .. "%")
+  end
+  local function follow()
+    local x = GetCursorPosition() / slide:GetEffectiveScale() - slide:GetLeft()
+    local v = low + math.max(0, math.min(1, (x - 4) / (W - 8))) * (high - low)
+    v = math.floor(v / step + 0.5) * step
+    v = math.floor(v * 100 + 0.5) / 100
+    if v ~= value then
+      value = v
+      if moving then moving(v) end
+      draw()
+    end
+  end
+  local dragging = false
+  slide:SetScript("OnMouseDown", function() dragging = true; follow() end)
+  slide:SetScript("OnUpdate", function()
+    if not dragging then return end
+    if IsMouseButtonDown("LeftButton") then follow()
+    else
+      dragging = false
+      done(value)
+    end
+  end)
+  function slide:Refresh() value = get(); draw() end
+  slide:Refresh()
+  return slide
 end
 
 function ns.Comma(n)
@@ -207,13 +259,23 @@ local function stopCurrent()
   end
 end
 
+-- The sound button stands behind the other buttons that are there now.
+local function placeSound(after)
+  soundButton:ClearAllPoints()
+  if after then soundButton:SetPoint("LEFT", after, "RIGHT", 5, 0) else soundButton:SetPoint("LEFT", 5, 0) end
+end
+local function showSound()
+  soundButton.label:SetText(RainsArcadeDB.sound and "Sound: on" or "Sound: off")
+  volume:SetAlpha(RainsArcadeDB.sound and 1 or 0.45)
+end
+
 local function showMenu()
   stopCurrent()
   titleText:SetText("Rain's Arcade")
   backButton:Hide()
-  helpButton:Hide(); soundButton:Hide(); volume:Hide()
+  helpButton:Hide()
+  placeSound()
   for _, card in ipairs(menu.cards) do card.status:SetText(card.game:Status()) end
-  for _, c in ipairs(menu.checks) do c:Refresh() end
   local free, _, earned = ns.Points()
   menu.achievements.label:SetText(("Achievements %d / %d"):format(earned, #ns.ACHIEVEMENTS))
   menu.shop.label:SetText(("Point shop (%d)"):format(free))
@@ -234,8 +296,7 @@ local function openGame(game)
   titleText:SetText(game.name)
   backButton:Show()
   helpButton:Show()
-  soundButton:Show()
-  volume:SetShown(RainsArcadeDB.sound)
+  placeSound(helpButton)
   game.frame:Show()
   game:Show()
   ns.Mark("games", game.id)
@@ -257,7 +318,8 @@ function ns.OpenPage(id)
   currentPage = page
   titleText:SetText(page.name)
   backButton:Show()
-  helpButton:Hide(); soundButton:Hide(); volume:Hide()
+  helpButton:Hide()
+  placeSound(backButton)
   page.frame:Show()
   page:Show()
 end
@@ -266,7 +328,7 @@ local function buildMenu()
   menu = CreateFrame("Frame", nil, win)
   menu:SetPoint("TOPLEFT", 10, -36)
   menu:SetPoint("BOTTOMRIGHT", -10, 10)
-  menu.cards, menu.checks = {}, {}
+  menu.cards = {}
 
   local head = ns.Text(menu, 18)
   head:SetPoint("TOPLEFT", 14, -14)
@@ -299,78 +361,131 @@ local function buildMenu()
     menu.cards[i] = card
   end
 
-  local function option(key, label, y)
-    local c = ns.Check(menu, label,
-      function() return RainsArcadeDB[key] end,
-      function(v) RainsArcadeDB[key] = v; if key == "minimap" then ns.ShowMinimapButton() end end)
-    c:SetPoint("BOTTOMLEFT", 14, y)
-    menu.checks[#menu.checks + 1] = c
-  end
-  option("minimap", "Show the minimap button", 86)
-  option("christmas", "Christmas looks in December", 62)
-  option("openOnFlight", "Open when a flight starts", 38)
-  option("closeOnLanding", "Close when I land", 14)
+  ns.Button(menu, 130, 28, "Settings", function() ns.OpenPage("settings") end):SetPoint("BOTTOMLEFT", 14, 8)
 
   local help = ns.Text(menu, 12, "RIGHT")
   help:SetPoint("BOTTOMRIGHT", -14, 14)
   help:SetTextColor(0.65, 0.61, 0.52)
-  help:SetText("/arcade opens this window. /arcade scale 0.8 resizes it.")
+  help:SetText("/arcade opens this window.")
 end
 
 -- The small volume slider in the title bar.
 local function buildVolume(bar, anchor)
   volume = CreateFrame("Frame", nil, bar)
   volume:SetSize(178, 22)
-  volume:SetPoint("RIGHT", anchor, "LEFT", -84, 0) -- leaves room for the version
+  volume.anchor = anchor
   local label = ns.Text(volume, 11)
   label:SetPoint("LEFT", 0, 0)
   label:SetText("Volume")
   label:SetTextColor(0.65, 0.61, 0.52)
-  local number = ns.Text(volume, 11, "RIGHT")
-  number:SetPoint("RIGHT", 0, 0)
-  local W = 92
-  local slide = CreateFrame("Frame", nil, volume)
-  slide:SetSize(W, 22)
-  slide:SetPoint("LEFT", 48, 0)
-  slide:EnableMouse(true)
-  local edge = ns.Rect(slide, "BACKGROUND", 0.45, 0.36, 0.18)
-  edge:SetSize(W, 6)
-  edge:SetPoint("LEFT")
-  local groove = ns.Rect(slide, "BORDER", 0.05, 0.04, 0.035)
-  groove:SetSize(W - 2, 4)
-  groove:SetPoint("LEFT", 1, 0)
-  local full = ns.Rect(slide, "ARTWORK", 0.85, 0.65, 0.22)
-  full:SetPoint("LEFT", 1, 0)
-  local knob = ns.Rect(slide, "OVERLAY", 1, 0.83, 0.37)
-  knob:SetSize(7, 14)
-  local function draw()
-    local v = RainsArcadeDB.volume
-    full:SetSize(math.max(1, (W - 2) * v), 4)
-    knob:ClearAllPoints()
-    knob:SetPoint("CENTER", slide, "LEFT", 4 + (W - 8) * v, 0)
-    number:SetText(math.floor(v * 100 + 0.5) .. "%")
-  end
-  local function follow()
-    local x = GetCursorPosition() / slide:GetEffectiveScale() - slide:GetLeft()
-    local v = math.max(0, math.min(1, (x - 4) / (W - 8)))
-    v = math.floor(v * 20 + 0.5) / 20
-    if v ~= RainsArcadeDB.volume then
-      RainsArcadeDB.volume = v
+  volume.label = label
+  local slide = ns.Slider(volume, 92, 0, 1, 0.05, function() return RainsArcadeDB.volume end,
+    function(v) -- moving the slider also turns the sound on
+      RainsArcadeDB.volume, RainsArcadeDB.sound = v, true
+      showSound()
       useVolume()
-      draw()
-    end
-  end
-  local dragging = false
-  slide:SetScript("OnMouseDown", function() dragging = true; follow() end)
-  slide:SetScript("OnUpdate", function()
-    if not dragging then return end
-    if IsMouseButtonDown("LeftButton") then follow()
-    else
-      dragging = false
-      ns.Sound("d_ore1", 3) -- so you hear how loud it is now
-    end
+    end,
+    function() ns.Sound("d_ore1", 3) end) -- so you hear how loud it is now
+  slide:SetPoint("LEFT", 48, 0)
+end
+
+-- The green text in front of the version number, when there is a newer version. It takes the
+-- place of the slider, which moves over and leaves out its name.
+local update
+local function buildUpdate(bar, version)
+  update = CreateFrame("Frame", nil, bar)
+  update:SetSize(96, 20)
+  update:SetPoint("RIGHT", version, "LEFT", -8, 0)
+  local text = ns.Text(update, 11, "RIGHT")
+  text:SetPoint("RIGHT")
+  text:SetText("Update available")
+  text:SetTextColor(0.35, 0.95, 0.35)
+  update:EnableMouse(true)
+  update:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+    GameTooltip:SetText("Version " .. (ns.NewVersion() or "?") .. " is out")
+    GameTooltip:AddLine("Get it from CurseForge or the CurseForge app.", 1, 1, 1)
+    GameTooltip:Show()
   end)
-  draw()
+  update:SetScript("OnLeave", function() GameTooltip:Hide() end)
+end
+function ns.ShowUpdate()
+  if not win then return end
+  local new = ns.NewVersion() ~= nil
+  update:SetShown(new)
+  volume.label:SetShown(not new)
+  volume:ClearAllPoints()
+  volume:SetPoint("RIGHT", volume.anchor, "LEFT", new and -174 or -84, 0) -- leaves room for the version
+end
+
+-- The tab on top of the window that shows how long a raid break still lasts.
+-- BigWigs announces breaks to other addons, also those started with DBM.
+local BREAK_SOON = 30 -- seconds left when it turns red
+local raidBreak -- { ends, total, counted }
+local breakTab
+local function drawBreak()
+  local left = raidBreak and raidBreak.ends - GetTime() or 0
+  if left <= 0 then
+    raidBreak = nil
+    breakTab:Hide()
+    win:SetClampRectInsets(0, 0, 0, 0)
+    return
+  end
+  local soon = left <= BREAK_SOON
+  local r, g, b = 1, 0.82, 0.35
+  if soon then r, g, b = 1, 0.47, 0.41 end
+  local whole = math.ceil(left)
+  breakTab.text:SetText(("Break %d:%02d"):format(math.floor(whole / 60), whole % 60))
+  breakTab.text:SetTextColor(r, g, b)
+  breakTab.bar:SetColorTexture(r, g, b)
+  breakTab.bar:SetSize(math.max(1, 154 * math.min(1, left / raidBreak.total)), 4)
+  if soon then breakTab.edge:SetColorTexture(r, g, b) else breakTab.edge:SetColorTexture(0.45, 0.36, 0.18) end
+end
+local function showBreak()
+  if not breakTab or not raidBreak or not RainsArcadeDB.breakTimer then return end
+  breakTab:Show()
+  win:SetClampRectInsets(0, 0, 33, 0) -- keeps the tab on the screen too
+  drawBreak()
+end
+function ns.ShowBreakTimer() -- after the setting changed
+  if not breakTab then return end
+  breakTab:Hide()
+  win:SetClampRectInsets(0, 0, 0, 0)
+  showBreak()
+end
+local function buildBreakTab()
+  breakTab = CreateFrame("Frame", nil, win)
+  breakTab:SetSize(170, 34)
+  breakTab:SetPoint("BOTTOM", win, "TOP", 0, -1)
+  breakTab.edge = ns.Rect(breakTab, "BACKGROUND", 0.45, 0.36, 0.18)
+  breakTab.edge:SetAllPoints()
+  local fill = ns.Rect(breakTab, "BORDER", 0.17, 0.14, 0.11)
+  fill:SetPoint("TOPLEFT", 1, -1)
+  fill:SetPoint("BOTTOMRIGHT", -1, 0)
+  breakTab.text = ns.Text(breakTab, 15, "CENTER")
+  breakTab.text:SetPoint("TOP", 0, -5)
+  local groove = ns.Rect(breakTab, "ARTWORK", 0.05, 0.04, 0.035)
+  groove:SetSize(154, 4)
+  groove:SetPoint("BOTTOMLEFT", 8, 5)
+  breakTab.bar = ns.Rect(breakTab, "OVERLAY", 1, 0.82, 0.35)
+  breakTab.bar:SetPoint("BOTTOMLEFT", 8, 5)
+  breakTab:SetScript("OnUpdate", drawBreak)
+  breakTab:Hide()
+  showBreak()
+end
+local function listenForBreaks()
+  local bigWigs = BigWigsLoader
+  if not bigWigs or not bigWigs.RegisterMessage then return end
+  bigWigs.RegisterMessage(ns, "BigWigs_StartBreak", function(_, _, seconds)
+    seconds = tonumber(seconds)
+    if not seconds or seconds <= 0 then return end
+    raidBreak = { ends = GetTime() + seconds, total = seconds }
+    showBreak()
+  end)
+  bigWigs.RegisterMessage(ns, "BigWigs_StopBreak", function()
+    raidBreak = nil
+    if breakTab then drawBreak() end
+  end)
 end
 
 local function buildWindow()
@@ -408,15 +523,11 @@ local function buildWindow()
   backButton:SetPoint("LEFT", 5, 0)
   helpButton = ns.Button(bar, 84, 20, "How to play", function() ns.OpenHelp(current) end)
   helpButton:SetPoint("LEFT", backButton, "RIGHT", 5, 0)
-  local function soundLabel() soundButton.label:SetText(RainsArcadeDB.sound and "Sound: on" or "Sound: off") end
   soundButton = ns.Button(bar, 84, 20, "", function()
     RainsArcadeDB.sound = not RainsArcadeDB.sound
-    soundLabel()
-    volume:SetShown(RainsArcadeDB.sound)
+    showSound()
     if RainsArcadeDB.sound then useVolume() else restoreVolume() end
   end)
-  soundButton:SetPoint("LEFT", helpButton, "RIGHT", 5, 0)
-  soundLabel()
   local close = ns.Button(bar, 24, 20, "X", function() win:Hide() end)
   close:SetPoint("RIGHT", -5, 0)
   local version = ns.Text(bar, 11, "RIGHT")
@@ -424,11 +535,15 @@ local function buildWindow()
   version:SetText(ns.VERSION)
   version:SetTextColor(0.65, 0.61, 0.52)
   buildVolume(bar, close)
+  buildUpdate(bar, version)
+  ns.ShowUpdate()
+  showSound()
 
   win:SetScript("OnHide", function() if current then current:Pause() end ns.StopLoops(); restoreVolume() end)
   win:SetScript("OnShow", function() useVolume() if current then current:Show() end end)
   UISpecialFrames[#UISpecialFrames + 1] = "RainsArcadeWindow" -- Escape closes it
   win:Hide()
+  buildBreakTab()
   ns.CreatePopup(win)
   buildMenu()
   showMenu()
@@ -506,6 +621,11 @@ local function checkFlight()
     ns.Bump("flights")
     ns.CheckAchievements()
   end
+  if raidBreak and raidBreak.ends > GetTime() and not raidBreak.counted and win and win:IsShown() and current then
+    raidBreak.counted = true -- so does a raid break
+    ns.Bump("flights")
+    ns.CheckAchievements()
+  end
   if now == flying then return end
   counted = false
   flying = now
@@ -532,6 +652,7 @@ events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:RegisterEvent("PLAYER_REGEN_DISABLED")
 events:RegisterEvent("PLAYER_LOGOUT")
+events:RegisterEvent("READY_CHECK")
 events:SetScript("OnEvent", function(_, event, arg)
   if event == "ADDON_LOADED" and arg == ADDON then
     -- The addon was called Flight Games until v1.3. If that one is still
@@ -547,14 +668,17 @@ events:SetScript("OnEvent", function(_, event, arg)
       if disable then disable("FlightGames") end
     end
     RainsArcadeDB = RainsArcadeDB or {}
+    if RainsArcadeDB.christmas == false and RainsArcadeDB.seasons == nil then RainsArcadeDB.seasons = false end -- its name until v1.0
     for k, v in pairs(DEFAULTS) do
       if RainsArcadeDB[k] == nil then RainsArcadeDB[k] = v end
     end
     restoreVolume()
+    ns.UpdateLooks()
     if not RainsArcadeDB.volume then -- start as loud as WoW's sound effects are now
       RainsArcadeDB.volume = math.floor((tonumber(getCVar("Sound_SFXVolume")) or 1) * 20 + 0.5) / 20
     end
     ns.ShowMinimapButton()
+    listenForBreaks()
   elseif event == "PLAYER_ENTERING_WORLD" then
     if events.imported then
       events.imported = nil
@@ -567,6 +691,11 @@ events:SetScript("OnEvent", function(_, event, arg)
     if not events.ticker then events.ticker = C_Timer.NewTicker(1, checkFlight) end
   elseif event == "PLAYER_LOGOUT" then
     restoreVolume()
+  elseif event == "READY_CHECK" then
+    if RainsArcadeDB.closeOnReady and win and win:IsShown() then
+      ns.Close()
+      print("|cffffd45eRain's Arcade:|r closed for the ready check. Your game is saved.")
+    end
   elseif event == "PLAYER_REGEN_DISABLED" then
     ns.Close() -- never in the way of a fight
   end
@@ -576,7 +705,7 @@ function RainsArcade_OnCompartmentClick() ns.Toggle() end
 
 -- "/arcade fresh" starts with empty progress, for example for screenshots, and keeps
 -- the real progress in RainsArcadeDB.kept. "/arcade restore" brings it back.
-local SETTINGS = { "openOnFlight", "closeOnLanding", "christmas", "sound", "volume", "scale", "pos", "minimap", "minimapAngle" }
+local SETTINGS = { "openOnFlight", "closeOnLanding", "closeOnReady", "breakTimer", "seasons", "sound", "volume", "scale", "pos", "minimap", "minimapAngle", "newest" }
 local function swapProgress(fresh)
   if fresh == (RainsArcadeDB.kept ~= nil) then
     print("|cffffd45eRain's Arcade:|r " .. (fresh and "you already have a fresh start. /arcade restore brings your own progress back."
@@ -590,13 +719,18 @@ local function swapProgress(fresh)
   ReloadUI()
 end
 
+function ns.SetScale(scale)
+  RainsArcadeDB.scale = scale
+  win:SetScale(scale)
+end
+
 SLASH_RAINSARCADE1, SLASH_RAINSARCADE2 = "/arcade", "/fgames"
 SlashCmdList.RAINSARCADE = function(msg)
   local scale = tonumber((msg or ""):match("^%s*scale%s+([%d%.]+)"))
   if scale then
-    RainsArcadeDB.scale = math.min(1.5, math.max(0.5, scale))
     ns.Open()
-    win:SetScale(RainsArcadeDB.scale)
+    ns.SetScale(math.min(1.5, math.max(0.5, scale)))
+    if currentPage then currentPage:Show() end
   elseif (msg or ""):find("^%s*fresh") then swapProgress(true)
   elseif (msg or ""):find("^%s*restore") then swapProgress(false)
   else
