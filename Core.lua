@@ -233,7 +233,22 @@ function ns.Loop(slot, name, wait)
     l.handle, l.next = playFile(name .. "1"), now + LOOP_NEXT
   end
 end
+-- A long recorded loop (a room's sound or music, 20 seconds or more): started again just before its end.
+local long = {}
+function ns.LongLoop(name, length)
+  if not RainsArcadeDB.sound then name = nil end
+  local now = GetTime()
+  if name ~= long.name then
+    if long.handle then StopSound(long.handle, 800) end
+    long.name, long.handle, long.next = name, nil, now
+  end
+  if name and now >= long.next then
+    long.handle = playFile(name)
+    long.next = now + length - 0.06
+  end
+end
 function ns.StopLoops()
+  ns.LongLoop(nil)
   for _, l in pairs(loops) do
     if l.handle then StopSound(l.handle, 120) end
     l.name, l.handle, l.since = nil, nil, nil
@@ -624,6 +639,7 @@ local function checkFlight()
   if raidBreak and raidBreak.ends > GetTime() and not raidBreak.counted and win and win:IsShown() and current then
     raidBreak.counted = true -- so does a raid break
     ns.Bump("flights")
+    ns.Bump("breaks")
     ns.CheckAchievements()
   end
   if now == flying then return end
@@ -733,6 +749,7 @@ SlashCmdList.RAINSARCADE = function(msg)
     if currentPage then currentPage:Show() end
   elseif (msg or ""):find("^%s*fresh") then swapProgress(true)
   elseif (msg or ""):find("^%s*restore") then swapProgress(false)
+  elseif (msg or ""):find("^%s*ccdev") and ns.CryptDev and ns.VERSION:find("test") then ns.CryptDev() -- Crypt Cards test tools, in test versions only
   else
     ns.Toggle()
   end

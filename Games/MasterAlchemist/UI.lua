@@ -402,6 +402,7 @@ end
 local refresh
 local function stir(held)
   if held then S.held = S.held + 1 else S.clicks = S.clicks + 1 end
+  S.calm = 0
   push, squash = 1, 1
   local n, big = A.PerStir(S), false
   if boiling > 0 and not held then -- the bonus needs a real click
@@ -852,7 +853,7 @@ function game:DrawTree()
 end
 function game:OpenTree(title, text)
   tree.title:SetText(title or "Skill tree")
-  tree.text:SetText(text or "You keep your skills forever. Every exam gives new points.")
+  tree.text:SetText(text or "You keep your skills forever. Exams and the legendary potion give new points.")
   tree.ask = nil
   self:DrawTree()
   tree:Show()
@@ -888,10 +889,11 @@ local function onUpdate(_, dt)
   if A.Tick(S, math.min(dt, 60)) then -- a loading screen counts too
     ns.Sound("a_win")
     burst()
-    tell("You did it!", "You brewed the legendary potion. You are a true Master Alchemist. You can keep playing for as long as you like.")
+    tell("You did it!", "You brewed the legendary potion and get 4 skill points for it. You can keep playing for as long as you like.")
   end
   ns.Loop("room", "a_room")
   dt = math.min(dt, 1)
+  S.calm = S.calm + dt
   if boiling > 0 then boiling = boiling - dt
   elseif S.run > 60 then
     S.boil = S.boil - dt
@@ -948,6 +950,7 @@ function game:Show()
   local away = S.seen and math.max(0, now() - S.seen) or 0
   if away > 1 and A.PerSecond(S) > 0 then
     local earned, full = A.Away(S, away)
+    if full then ns.Bump("alchFull"); ns.CheckAchievements() end
     if away > 60 then
       ns.Sound("a_back")
       tell("Welcome back", "Your helpers earned " .. num(earned) .. " gold while you were away." .. (full and " The gold chest was full." or ""))

@@ -14,9 +14,12 @@ check starts, and saves your game for next time.
   drill and open the gate at the bottom of the mine.
 - **Master Alchemist**: stir a cauldron, hire goblins and stranger helpers, and watch
   your workshop grow and brew by itself. Blow it up in four exams and learn new skills.
+- **Crypt Cards**: a deck-building crypt crawl. Pick one of four goblin heroes, choose
+  your road through 12 rooms of monsters, campfires, chests and a mysterious merchant,
+  and beat the boss at the end. Then go deeper into the Deep Crypt, or on into Endless.
 
-46 achievements give points for new maps, mines, drills, workshops, cauldrons and robes.
-They only change the looks. The original looks follow the seasons.
+79 achievements give points for new maps, mines, drills, workshops, cauldrons, robes and
+hero looks. They only change the looks. The original looks follow the seasons.
 
 With BigWigs, a timer on top of the window shows how much of a raid break is left. Breaks
 started with DBM work too.

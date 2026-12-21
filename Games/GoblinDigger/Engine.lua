@@ -305,6 +305,9 @@ local function tryDig(s, c, r, dir)
   elseif not t.need or s.level.drill < t.need then
     D.Emit("blocked", kind, t.need)
     return false
+  elseif t.value and D.CargoCount(s) >= D.Value(s, "cargo") then
+    D.Emit("full", kind) -- a full hold leaves the ore in the ground instead of wasting it
+    return false
   end
   local ty = dir == "u" and r or r + 0.5 - D.HALF
   s.dig = { c = c, r = r, dir = dir, t = 0, dur = D.DigTime(s, kind, r), fx = s.x, fy = s.y, tx = c, ty = ty }

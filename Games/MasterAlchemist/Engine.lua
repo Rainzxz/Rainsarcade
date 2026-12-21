@@ -75,12 +75,27 @@ function A.New()
   return {
     v = A.SAVE_VERSION, gold = 0, run = 0, total = 0, own = {}, ups = {}, spoons = 0, oldSpoons = 0, hold = false,
     rank = 0, points = 0, skills = {}, clicks = 0, held = 0, played = 0, boils = 0, won = false, boil = 90,
+    paid = false, -- the skill points for the legendary potion
+    calm = 0, -- seconds with the window open since the last stir
   }
 end
 function A.Load(s)
   if type(s) ~= "table" or s.v ~= A.SAVE_VERSION then return nil end
   for k, v in pairs(A.New()) do if s[k] == nil then s[k] = v end end
+  A.Reward(s) -- for who brewed the legendary potion before it gave points
   return s
+end
+
+-- The legendary potion gives as many skill points as the best exam, but never more than
+-- there is left to learn. Without it you could run out of points halfway down every branch.
+A.LEGEND_POINTS = 4
+function A.Reward(s)
+  if not s.won or s.paid then return end
+  local left = -s.points
+  for _, list in ipairs(A.SKILLS) do
+    for _, skill in ipairs(list) do if not s.skills[skill[1]] then left = left + skill[3] end end
+  end
+  s.paid, s.points = true, s.points + math.max(0, math.min(A.LEGEND_POINTS, left))
 end
 
 function A.Own(s, id) return s.own[id] or 0 end
@@ -220,6 +235,7 @@ function A.Tick(s, dt)
   A.Earn(s, A.PerSecond(s) * dt)
   if not s.won and not A.EXAMS[s.rank] and s.run >= A.LEGEND then
     s.won = true
+    A.Reward(s)
     return true
   end
 end

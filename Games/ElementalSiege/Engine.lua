@@ -55,9 +55,9 @@ TD.TOWERS = {
   E = { name = "Earth Tower",  elem = "E", total = ONE, dmg = { 46, 150, 480 },  cd = 2.0, range = 2.6, splash = 1.2 },
 
   LS = { name = "Eclipse Spire",  elem = "S", dmg = { 300, 960, 3000 }, cd = 2.0, range = 3.8 },
-  LW = { name = "Icebinder",      elem = "W", dmg = { 75, 240, 750 },   cd = 1.2, range = 2.9, splash = 0.9, stun = 0.2, stunFor = 1.0 },
+  LW = { name = "Icebinder",      elem = "W", dmg = { 75, 240, 750 },   cd = 1.2, range = 2.9, splash = 0.9, stun = { 0.20, 0.25, 0.30 }, stunFor = 1.0 },
   LF = { name = "Arc Spire",      elem = "L", dmg = { 92, 295, 920 },   cd = 1.1, range = 3.2, chain = 4 },
-  LN = { name = "Sunpetal",       elem = "N", dmg = { 60, 192, 600 },   cd = 1.0, range = 2.2, nova = true },
+  LN = { name = "Sunpetal",       elem = "N", dmg = { 45, 144, 450 },   cd = 1.0, range = 2.5, sight = { 0.15, 0.25, 0.35 } },
   LE = { name = "Crystal Lance",  elem = "L", dmg = { 480, 1530, 4800 }, cd = 3.0, range = 5.0 },
   SW = { name = "Blightspring",   elem = "W", dmg = { 40, 128, 400 },   cd = 1.2, range = 3.0, splash = 1.0, dot = 1.8, dotFor = 4 },
   SF = { name = "Soulburn",       elem = "F", dmg = { 48, 154, 480 },   cd = 0.35, range = 2.3 },
@@ -65,10 +65,10 @@ TD.TOWERS = {
   SE = { name = "Tombshaker",     elem = "E", dmg = { 190, 610, 1900 }, cd = 2.6, range = 4.2, splash = 1.4 },
   WF = { name = "Steamvent",      elem = "F", dmg = { 82, 262, 820 },   cd = 1.2, range = 2.6, splash = 1.2 },
   WN = { name = "Moonspring",     elem = "N", dmg = { 45, 144, 450 },   cd = 1.0, range = 2.5, haste = { 0.20, 0.35, 0.50 } },
-  WE = { name = "Mudcaller",      elem = "E", dmg = { 62, 198, 620 }, cd = 1.2, range = 3.0, splash = 1.0, slow = 0.35, slowFor = 2 },
-  FN = { name = "Wildfire",       elem = "F", dmg = { 60, 192, 600 },   cd = 1.0, range = 3.0, dot = 2.2, dotFor = 4 },
+  WE = { name = "Mudcaller",      elem = "E", dmg = { 62, 198, 620 }, cd = 1.2, range = 3.0, splash = 1.0, slow = { 0.35, 0.42, 0.50 }, slowFor = 2 },
+  FN = { name = "Wildfire",       elem = "F", dmg = { 60, 192, 600 },   cd = 1.0, range = 2.2, nova = true },
   FE = { name = "Runeforge",      elem = "E", dmg = { 45, 144, 450 },   cd = 1.0, range = 2.5, power = { 0.20, 0.35, 0.50 } },
-  NE = { name = "Bramblekeep",    elem = "N", dmg = { 95, 304, 950 },   cd = 1.2, range = 3.0, amp = 0.25, ampFor = 3 },
+  NE = { name = "Bramblekeep",    elem = "N", dmg = { 95, 304, 950 },   cd = 1.2, range = 3.0, amp = { 0.25, 0.32, 0.40 }, ampFor = 3 },
 }
 for key, d in pairs(TD.TOWERS) do
   if #key == 2 then d.total = TWO end
@@ -80,6 +80,15 @@ TD.VOLLEY_GAP = 0.1 -- seconds between the bolts of one volley; they share the d
 TD.RANGE_STEP = 0.10
 function TD.Range(key, level)
   return TD.TOWERS[key].range * (1 + TD.RANGE_STEP * (level - 1))
+end
+-- The towers that help others. They don't reach farther themselves, so they can't push each other up.
+function TD.IsAura(key)
+  local d = TD.TOWERS[key]
+  return d.haste and "haste" or d.power and "power" or d.sight and "sight" or nil
+end
+-- How far this tower on the map reaches, with the help of others.
+function TD.Reach(t)
+  return TD.Range(t.key, t.level) * (1 + (not TD.IsAura(t.key) and t.sight or 0))
 end
 
 TD.TRAITS = {
@@ -104,6 +113,8 @@ TD.ROADS = {
     way = { {4,0.4}, {4,11}, {12,11}, {12,6}, {2,6}, {2,2}, {14,2}, {14,13.6} } },
   { id = "crown", name = "Crown", text = "Short, with long straight sides.", file = "_crown", hp = 0.95,
     way = { {8,0.4}, {8,3}, {2,3}, {2,12}, {6,12}, {6,5}, {10,5}, {10,12}, {14,12}, {14,3}, {11,3}, {11,0.4} } },
+  { id = "hourglass", name = "Hourglass", text = "Two loops meet at a narrow waist.", file = "_hourglass", hp = 1.15,
+    way = { {2,0.4}, {2,2}, {13,2}, {13,5}, {9,5}, {9,8}, {13,8}, {13,12}, {2,12}, {2,8}, {7,8}, {7,5}, {4,5}, {4,13.6} } },
 }
 local refreshAuras -- further down
 local SEGMENTS, PATH
@@ -123,6 +134,7 @@ function TD.UseRoad(id)
     for n = 0, len, 0.2 do
       PATH[math.floor(a[2] + dy * n + 0.5) * 100 + math.floor(a[1] + dx * n + 0.5)] = true
     end
+    PATH[math.floor(b[2] + 0.5) * 100 + math.floor(b[1] + 0.5)] = true -- the end too: the steps can stop just short of it
   end
 end
 TD.UseRoad()
@@ -174,8 +186,8 @@ function TD.Load(s)
   end
   if moved > 0 then
     s.moved = moved -- until the game has told the player
-    refreshAuras(s)
   end
+  refreshAuras(s) -- also after an update that changed what a tower does
   return s
 end
 
@@ -269,19 +281,28 @@ end
 function refreshAuras(s)
   for id, t in pairs(s.towers) do
     local x, y = TD.CellXY(id)
-    t.haste, t.power = 0, 0
+    t.haste, t.power, t.sight = 0, 0, 0
     for id2, o in pairs(s.towers) do
       local d = TD.TOWERS[o.key]
-      if id ~= id2 and (d.haste or d.power) then
+      if id ~= id2 and TD.IsAura(o.key) then
         local ox, oy = TD.CellXY(id2)
         local range = TD.Range(o.key, o.level)
         if dist2(x, y, ox, oy) <= range * range then
           if d.haste then t.haste = math.max(t.haste, d.haste[o.level]) end
           if d.power then t.power = math.max(t.power, d.power[o.level]) end
+          if d.sight then t.sight = math.max(t.sight, d.sight[o.level]) end
         end
       end
     end
   end
+end
+
+-- Is there a tower that all three kinds of aura help?
+function TD.AllAuras(s)
+  for _, t in pairs(s.towers) do
+    if not TD.IsAura(t.key) and t.haste > 0 and t.power > 0 and t.sight > 0 then return true end
+  end
+  return false
 end
 
 -- Why a tower can't have this level yet, or nil.
@@ -294,10 +315,12 @@ function TD.Locked(s, key, level)
     end
     return nil
   end
+  local missing = {}
   for i = 1, #key do
     local e = key:sub(i, i)
-    if s.elements[e] < level then return "Needs " .. TD.ELEMENTS[e].name .. " level " .. level end
+    if s.elements[e] < level then missing[#missing + 1] = TD.ELEMENTS[e].name end
   end
+  if #missing > 0 then return "Needs " .. table.concat(missing, " and ") .. " level " .. level end
 end
 
 function TD.CanBuild(s, x, y)
@@ -348,20 +371,21 @@ end
 local function canHit(d, c)
   return c.hp > 0 and not (d.ground and c.air) and not (d.air and not c.air)
 end
-local function strike(c, d, dmg)
+-- level: of the tower that hits. A weaker slow or curse never replaces a stronger one.
+local function strike(c, d, dmg, level)
   if d.execute then dmg = dmg * (1 + d.execute * (1 - math.max(c.hp, 0) / c.max)) end
   hurt(c, dmg, d.elem)
-  if d.slow and not c.immune then c.slow, c.slowFor = d.slow, d.slowFor end
-  if d.amp then c.amp, c.ampFor = d.amp, d.ampFor end
-  if d.stun and not c.immune and math.random() < d.stun then c.stunFor = d.stunFor end
+  if d.slow and not c.immune and (not c.slowFor or d.slow[level] >= c.slow) then c.slow, c.slowFor = d.slow[level], d.slowFor end
+  if d.amp and (not c.ampFor or d.amp[level] >= c.amp) then c.amp, c.ampFor = d.amp[level], d.ampFor end
+  if d.stun and not c.immune and math.random() < d.stun[level] then c.stunFor = d.stunFor end
   if d.dot then
     local dps = dmg * d.dot / d.dotFor
     if not c.dotFor or dps >= c.dot then c.dot, c.dotElem, c.dotFor = dps, d.elem, d.dotFor end
   end
 end
-local function strikeArea(s, x, y, radius, d, dmg)
+local function strikeArea(s, x, y, radius, d, dmg, level)
   for _, c in ipairs(s.creeps) do
-    if canHit(d, c) and dist2(x, y, c.x, c.y) <= radius * radius then strike(c, d, dmg) end
+    if canHit(d, c) and dist2(x, y, c.x, c.y) <= radius * radius then strike(c, d, dmg, level) end
   end
 end
 
@@ -375,15 +399,15 @@ end
 local function fire(s, t, x, y, target, d)
   local dmg = d.dmg[t.level] * (1 + t.power)
   if d.nova then
-    local range = TD.Range(t.key, t.level)
-    strikeArea(s, x, y, range, d, dmg)
+    local range = TD.Reach(t)
+    strikeArea(s, x, y, range, d, dmg, t.level)
     TD.Emit("ring", x, y, range, d.elem)
   elseif d.chain then
     local hit, fx, fy, c = {}, x, y, target
     for _ = 1, d.chain do
       if not c then break end
       hit[c.id] = true
-      strike(c, d, dmg)
+      strike(c, d, dmg, t.level)
       TD.Emit("bolt", fx, fy, c.x, c.y, d.elem)
       fx, fy, dmg = c.x, c.y, dmg * 0.8
       local best, bestD
@@ -395,7 +419,7 @@ local function fire(s, t, x, y, target, d)
     end
   else
     dmg = dmg / (d.volley or 1)
-    s.shots[#s.shots + 1] = { x = x, y = y, target = target.id, tx = target.x, ty = target.y, key = t.key, dmg = dmg }
+    s.shots[#s.shots + 1] = { x = x, y = y, target = target.id, tx = target.x, ty = target.y, key = t.key, dmg = dmg, level = t.level }
   end
 end
 
@@ -442,7 +466,7 @@ local function step(s, dt)
     if more or t.cool <= 0 then
       local d = TD.TOWERS[t.key]
       local x, y = TD.CellXY(id)
-      local range = TD.Range(t.key, t.level)
+      local range = TD.Reach(t)
       local target
       for _, c in ipairs(s.creeps) do
         if canHit(d, c) and c.d > 0.3 and (not target or c.d > target.d)
@@ -480,10 +504,10 @@ local function step(s, dt)
     local len, move = math.sqrt(dx * dx + dy * dy), TD.SHOT_SPEED * dt
     if len <= move then
       if d.splash then
-        strikeArea(s, p.tx, p.ty, d.splash, d, p.dmg)
+        strikeArea(s, p.tx, p.ty, d.splash, d, p.dmg, p.level or 1)
         TD.Emit("ring", p.tx, p.ty, d.splash, d.elem)
       elseif c and c.hp > 0 then
-        strike(c, d, p.dmg)
+        strike(c, d, p.dmg, p.level or 1)
       end
       table.remove(s.shots, i)
     else

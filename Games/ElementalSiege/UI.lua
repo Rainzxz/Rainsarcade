@@ -92,19 +92,23 @@ local function effectText(d, level)
   if d.nova then add("Hits everything in range.") end
   if d.chain then add("Jumps to %d targets.", d.chain) end
   if d.dot then add("Burns for %s extra damage over %d sec.", pct(d.dot), d.dotFor) end
-  if d.slow then add("Slows by %s.", pct(d.slow)) end
-  if d.stun then add("%s chance to stun for %d sec.", pct(d.stun), d.stunFor) end
+  if d.slow then add("Slows by %s.", pct(d.slow[level])) end
+  if d.stun then add("%s chance to stun for %d sec.", pct(d.stun[level]), d.stunFor) end
   if d.execute then add("Up to %s more damage to wounded creeps.", pct(d.execute)) end
-  if d.amp then add("Target takes %s more damage.", pct(d.amp)) end
+  if d.amp then add("Target takes %s more damage.", pct(d.amp[level])) end
   if d.haste then add("Towers in range attack %s faster.", pct(d.haste[level])) end
   if d.power then add("Towers in range deal %s more damage.", pct(d.power[level])) end
+  if d.sight then add("Towers in range reach %s farther.", pct(d.sight[level])) end
   return table.concat(out, " ")
 end
 local function statText(key, level, t)
   local d = TD.TOWERS[key]
   local dmg = d.dmg[level] * (1 + (t and t.power or 0))
   local rate = (1 + (t and t.haste or 0)) / d.cd
-  return ("Damage %s, %.1f per sec, range %.1f"):format(short(dmg), rate, TD.Range(key, level))
+  -- Green: a tower nearby makes this number better.
+  local function boosted(text, by) return by and by > 0 and "|cff8fd67a" .. text .. "|r" or text end
+  return ("%s, %s"):format(boosted("Damage " .. short(dmg), t and t.power), boosted(("range %.1f"):format(t and TD.Reach(t) or TD.Range(key, level)), t and not TD.IsAura(key) and t.sight)),
+    boosted(("%.1f attacks per sec"):format(rate), t and t.haste)
 end
 local function matchText(elem)
   return ("Double vs %s, half vs %s"):format(colored(TD.StrongAgainst(elem)), colored(TD.WeakAgainst(elem)))
@@ -158,6 +162,10 @@ local function infoBox()
   if key then
     local cost, body = TD.TOWERS[key].total[1], towerText(key, 1)
     local locked = TD.Locked(S, key)
+    local d = TD.TOWERS[key]
+    if TD.IsAura(key) and placing ~= key then -- no room for it next to the text about placing
+      body[#body + 1] = ("Two %ss don't stack, only the best one counts."):format(d.name)
+    end
     if locked then body[#body + 1] = RED .. locked .. "|r"
     elseif S.gold < cost then body[#body + 1] = RED .. "Not enough gold|r"
     elseif placing == key then
@@ -173,8 +181,15 @@ local function infoBox()
     local body = towerText(tower.key, tower.level, tower)
     local level, _, locked = TD.NextLevel(S, selected)
     if locked then body[#body + 1] = RED .. locked .. " to upgrade|r"
-    elseif level then body[#body + 1] = ("%sLevel %d: damage %s, range %.1f|r"):format(GREEN, level,
-      short(TD.TOWERS[tower.key].dmg[level]), TD.Range(tower.key, level))
+    elseif level then
+      local d = TD.TOWERS[tower.key]
+      local help = d.haste and (", others attack %s faster"):format(pct(d.haste[level]))
+        or d.power and (", others deal %s more damage"):format(pct(d.power[level]))
+        or d.sight and (", others reach %s farther"):format(pct(d.sight[level]))
+        or d.slow and (", slows by %s"):format(pct(d.slow[level]))
+        or d.stun and (", %s stun chance"):format(pct(d.stun[level]))
+        or d.amp and (", target takes %s more"):format(pct(d.amp[level])) or ""
+      body[#body + 1] = ("%sLevel %d: damage %s, range %.1f%s|r"):format(GREEN, level, short(d.dmg[level] * (1 + tower.power)), TD.Range(tower.key, level) * (1 + (not TD.IsAura(tower.key) and tower.sight or 0)), help)
     end
     return towerName(tower.key, tower.level), "", body, true
   end
@@ -245,6 +260,26 @@ local WEAPONS = { arrow = true, cannon = true, sky = true } -- these turn to fac
 
 local recoil = {} -- how far a Sky Tower is pushed back, by tower
 
+-- The towers an aura tower helps from there are lit up.
+local helped = {}
+local function showHelped(key, level, x, y)
+  local n, reach = 0, key and TD.IsAura(key) and TD.Range(key, level)
+  if reach then
+    for id, t in pairs(S.towers) do
+      local tx, ty = TD.CellXY(id)
+      local far = (tx - x) ^ 2 + (ty - y) ^ 2
+      if far > 0 and far <= reach * reach and not (TD.IsAura(key) == "sight" and TD.IsAura(t.key)) then
+        n = n + 1
+        helped[n] = helped[n] or ns.Rect(ground, "BORDER", 0.35, 1, 0.45, 0.5)
+        helped[n]:SetSize(CELL, CELL)
+        place(helped[n], tx, ty)
+        helped[n]:Show()
+      end
+    end
+  end
+  for k = n + 1, #helped do helped[k]:Hide() end
+end
+
 local function refreshTowers()
   local n = 0
   for id, t in pairs(S.towers) do
@@ -296,12 +331,14 @@ local function refreshTowers()
     local t = S.towers[selected]
     ring:SetShown(t ~= nil)
     if t then
-      local size = TD.Range(t.key, t.level) * CELL * 2 * 60 / 58
+      local size = TD.Reach(t) * CELL * 2 * 60 / 58
       ring:SetSize(size, size)
       place(ring, x, y)
     end
+    showHelped(t and t.key, t and t.level, x, y)
   else
     marker:Hide(); ring:Hide()
+    if not placing then showHelped() end
   end
 end
 
@@ -451,6 +488,7 @@ local function builtTower(key)
   if #key == 2 then ns.Mark("combos", key) end
   if key == "top" then ns.Bump("worldheart") end
   if key ~= "arrow" and key ~= "cannon" and key ~= "sky" then S.fancy = true end
+  if TD.AllAuras(S) then ns.Bump("siegeAuras") end
   ns.CheckAchievements()
 end
 
@@ -673,8 +711,10 @@ local function onUpdate(_, dt)
     ring:SetSize(size, size)
     place(ring, x, y)
     ring:Show()
+    showHelped(placing, 1, x, y)
   elseif placing then
     ring:Hide()
+    showHelped()
   end
 
   local gold = math.floor(S.gold)
@@ -705,8 +745,12 @@ local function buildChooser()
   chooser.back = ns.Button(chooser, 130, 28, "Back to my game", function() chooser:Hide() end)
   chooser.back:SetPoint("TOPRIGHT", -20, -20)
   chooser.cards = {}
+  local n = #TD.ROADS
+  local w = n <= 3 and 246 or 180 -- the cards share the width
+  local left = (794 + 16 - (n * w + (n - 1) * 12)) / 2 -- centred in the chooser (the game area and 8 on each side)
+  local pic = w - 8
   for i, road in ipairs(TD.ROADS) do
-    local c = ns.Button(chooser, 246, 336, nil, function()
+    local c = ns.Button(chooser, w, pic + 98, nil, function()
       if chooser.running and chooser.sure ~= road then -- ending a game takes a second click
         chooser.sure = road
         chooser:Refresh()
@@ -715,19 +759,21 @@ local function buildChooser()
       newGame(road.id)
       chooser:Hide()
     end)
-    c:SetPoint("TOPLEFT", 20 + (i - 1) * 258, -88)
+    c:SetPoint("TOPLEFT", left + (i - 1) * (w + 12), -88)
     c.picture = c:CreateTexture(nil, "ARTWORK")
-    c.picture:SetSize(238, 238)
+    c.picture:SetSize(pic, pic)
     c.picture:SetPoint("TOP", 0, -4)
     local name = ns.Text(c, 16)
-    name:SetPoint("TOPLEFT", 12, -252)
+    name:SetPoint("TOPLEFT", 12, -(pic + 14))
     name:SetText(road.name)
     name:SetTextColor(1, 0.82, 0.35)
     local text = ns.Text(c, 12)
-    text:SetPoint("TOPLEFT", 12, -276)
+    text:SetPoint("TOPLEFT", 12, -(pic + 38))
+    text:SetWidth(w - 20)
+    text:SetJustifyH("LEFT")
     text:SetText(road.text)
     c.best = ns.Text(c, 12)
-    c.best:SetPoint("TOPLEFT", 12, -302)
+    c.best:SetPoint("TOPLEFT", 12, -(pic + 72))
     c.best:SetTextColor(0.6, 0.85, 0.5)
     c.road = road
     chooser.cards[i] = c
@@ -850,7 +896,7 @@ function game:Create(frame)
   ns.Rect(panel, "BACKGROUND", 0.13, 0.115, 0.095):SetAllPoints()
   local box = CreateFrame("Frame", nil, panel)
   box:SetPoint("TOPLEFT", 6, -6)
-  box:SetSize(198.5, 164)
+  box:SetSize(198.5, 149)
   ns.Rect(box, "BACKGROUND", 0.43, 0.33, 0.16):SetAllPoints()
   local boxFill = ns.Rect(box, "BORDER", 0.20, 0.17, 0.14)
   boxFill:SetPoint("TOPLEFT", 1, -1)
@@ -865,23 +911,30 @@ function game:Create(frame)
   panel.body:SetWidth(182)
   panel.body:SetJustifyV("TOP")
   panel.body:SetSpacing(2)
-  panel.upgrade = ns.Button(box, 92, 25, nil, function()
-    if selected and TD.Upgrade(S, selected) then ns.Sound("upgrade") end
+  panel.upgrade = ns.Button(box, 92, 22, nil, function()
+    if selected and TD.Upgrade(S, selected) then
+      ns.Sound("upgrade")
+      builtTower(S.towers[selected].key)
+    end
     dirty = true
   end)
-  panel.upgrade:SetPoint("BOTTOMLEFT", 6, 6)
+  panel.upgrade:SetPoint("BOTTOMLEFT", 6, 5)
   panel.upgrade.fill:SetColorTexture(0.45, 0.33, 0.09)
-  panel.sell = ns.Button(box, 88, 25, nil, function()
+  panel.sell = ns.Button(box, 88, 22, nil, function()
     if selected and TD.Sell(S, selected) then ns.Sound("sell", 2) end
     selected, dirty = nil, true
   end)
-  panel.sell:SetPoint("BOTTOMRIGHT", -6, 6)
+  panel.sell:SetPoint("BOTTOMRIGHT", -6, 5)
 
   panel.shop = {}
-  local top = -178
-  local function section(title, note, items)
+  local top = -165
+  -- column: where it starts, next to the section before.
+  local GAP = 12
+  local function section(title, note, items, column)
+    local from = column or 0
+    if column then top = top + 17 + 33 + GAP end
     local h = ns.Text(panel, 12)
-    h:SetPoint("TOPLEFT", 8, top)
+    h:SetPoint("TOPLEFT", 8 + from * 33.2, top)
     h:SetText(title)
     if note then
       local n = ns.Text(panel, 11, "RIGHT")
@@ -889,14 +942,21 @@ function game:Create(frame)
       n:SetText(note)
       n:SetTextColor(0.79, 0.74, 0.62)
     end
-    top = top - 16
+    top = top - 17
     for i, item in ipairs(items) do
       local b = ns.Button(panel, 32, 32, nil, shopClick)
-      b:SetPoint("TOPLEFT", 6 + (i - 1) % 6 * 33.2, top - math.floor((i - 1) / 6) * 33)
+      b:SetPoint("TOPLEFT", 6 + (i - 1 + from) % 6 * 33.2, top - math.floor((i - 1) / 6) * 33)
       b.fill:SetColorTexture(0.05, 0.045, 0.035)
       b.tower, b.research = item.tower, item.research
       b.icon = ns.Icon(b, "ARTWORK", ART .. item.art .. ".tga", 29)
       b.icon:SetPoint("CENTER")
+      local aura = item.tower and TD.IsAura(item.tower)
+      if aura then -- a small sign for what it gives
+        local sign = b:CreateTexture(nil, "OVERLAY")
+        sign:SetTexture(ART .. "a_" .. aura .. ".tga")
+        sign:SetSize(14, 14)
+        sign:SetPoint("BOTTOMRIGHT", 0, 0)
+      end
       if item.research and TD.ELEMENTS[item.research] then
         b.badge = ns.Text(b, 11, "RIGHT")
         b.badge:SetPoint("BOTTOMRIGHT", -3, 2)
@@ -905,7 +965,7 @@ function game:Create(frame)
       b:SetScript("OnLeave", function(self) if hovered == self then hovered = nil; dirty = true end end)
       panel.shop[#panel.shop + 1] = b
     end
-    top = top - math.ceil(#items / 6) * 33 - 8
+    top = top - math.ceil(#items / 6) * 33 - GAP
   end
   local function towers(...)
     local list = {}
@@ -916,10 +976,14 @@ function game:Create(frame)
     return list
   end
   section("Basic towers", nil, towers("arrow", "cannon", "sky"))
+  section("Aura towers", nil, towers("FE", "WN", "LN"), 3)
   section("Elemental towers", nil, towers(unpack(TD.ORDER)))
   local combos = {}
   for i = 1, 5 do
-    for j = i + 1, 6 do combos[#combos + 1] = TD.ORDER[i] .. TD.ORDER[j] end
+    for j = i + 1, 6 do
+      local key = TD.ORDER[i] .. TD.ORDER[j]
+      if not TD.IsAura(key) then combos[#combos + 1] = key end
+    end
   end
   combos[#combos + 1] = "top"
   section("Combo towers", nil, towers(unpack(combos)))
@@ -987,7 +1051,7 @@ game.help = {
   { ART .. "m_murloc1.tga", "Start the waves", "First choose an element under Research, then press Start wave. The line at the bottom shows what comes next and which element hurts it. Auto starts waves for you." },
   { ART .. "t_F.tga", "Use the right element", "A tower does double damage to one element and half to another. Point at a tower to see which. Basic towers do the same damage to all." },
   { ART .. "wood.tga", "Research", "Every 3rd wave and every boss gives wood. Spend it on a new element, more interest or extra lives. Only your first element comes without a guardian to beat." },
-  { ART .. "t_LF.tga", "Combo towers", "Own two elements to build the tower that mixes them. There are 15, each with its own trick. Own all six elements to build the Worldheart." },
+  { ART .. "t_LF.tga", "Combo towers", "Own two elements to build the tower that mixes them. Three of the 15 are aura towers, which make the towers around them better. All six elements unlock the Worldheart." },
   { ART .. "coin.tga", "Save gold", "After every wave you earn interest on the gold you did not spend, 10% to begin with. Saving pays off, as long as your towers hold." },
   { ART .. "life.tga", "Protect your lives", "You have 20 lives. A monster that gets through costs 1, a boss or a guardian costs 3. Some fly, and the Cannon Tower can't hit those." },
   { ART .. "m_boss1.tga", "Win", "Clear all 30 waves. Every 10th wave is a boss. After that you can keep going for as long as you last. Then try another road." },

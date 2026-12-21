@@ -291,7 +291,7 @@ local DAMAGE_SOUND = { lava = "d_lava", gas = "d_gas", fall = "d_crash" }
 
 local openWindow
 local function achieve(what, a, b)
-  if what == "ore" then ns.Mark("ores", a)
+  if what == "ore" then ns.Mark("ores", a); ns.Bump("oreMined")
   elseif what == "find" then ns.Bump(a == "fossil" and "fossils" or "chests")
   elseif what == "damage" then
     if b ~= "lava" or S.hull <= 0 then return end
@@ -318,10 +318,14 @@ function D.Emit(what, a, b, c)
     floatText("+1 " .. D.TILES[a].name, S.x, S.y - 0.6)
     if D.CargoCount(S) >= D.Value(S, "cargo") then say("Your cargo hold is full. Time to go home.") end
   elseif what == "full" then
-    ns.Sound("d_full", 2)
-    floatText(RED .. "Hold full, " .. D.TILES[a].name .. " lost|r", S.x, S.y - 0.6)
+    if clock - lastBlocked > 1.2 then
+      lastBlocked = clock
+      ns.Sound("d_full", 2)
+      floatText(RED .. "Hold full|r", S.x, S.y - 0.6)
+      say("Your cargo hold is full, so the " .. D.TILES[a].name:lower() .. " stays in the ground. Sell your ore in town, then come back for it.")
+    end
   elseif what == "find" then
-    ns.Sound("d_find", 2)
+    ns.Sound(a == "fossil" and "d_fossil" or "d_find", 2) -- bones for fossils, the chest sound for chests
     floatText(GOLD .. "+" .. comma(b) .. " gold|r", S.x, S.y - 0.6)
     say((a == "fossil" and "A fossil! A collector pays " or "An old chest with ") .. comma(b) .. " gold.")
   elseif what == "gateshut" then
